@@ -123,6 +123,33 @@ proc DbgStart uses ebx edi esi, session, exePath
     ret
 endp
 
+proc DbgPollEvent uses ebx, session
+    mov     ebx, [session]
+    xor     eax, eax
+    cmp     [ebx + DbgSession.eventCount], 0
+    jz      .endProc
+
+    mov     eax, [ebx + DbgSession.eventHead]
+    push    eax
+    
+    inc     eax
+    
+    xor     edx, edx
+    mov     ecx, [ebx + DbgSession.eventCapacity]
+    div     ecx
+    mov     [ebx + DbgSession.eventHead], edx
+    
+    dec     [ebx + DbgSession.eventCount]
+
+    pop     eax
+    mov     ecx, sizeof.EventSlot
+    mul     ecx
+    
+    mov     edx, [ebx + DbgSession.eventSlots]
+    lea     eax, [edx + eax]
+.endProc:
+    ret
+endp
 
 include 'worker.c.asm'
 
@@ -133,7 +160,8 @@ section '.edata' export data readable
         DbgGetApiVersion, 'DbgGetApiVersion', \
         DbgCreate, 'DbgCreate', \
         DbgDestroy, 'DbgDestroy', \
-        DbgStart, 'DbgStart'
+        DbgStart, 'DbgStart', \
+        DbgPollEvent, 'DbgPollEvent'
 
 section '.idata' data import readable writeable
 

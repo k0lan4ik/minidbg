@@ -273,9 +273,8 @@ proc ShowOpenFileDialog uses ebx esi edi, hwnd
     test    eax, eax
     jz      .cancel
 
-    ; TODO
     lea     eax, [filePath]
-    invoke MessageBoxW, [hwnd], eax, NULL, MB_OK
+    invoke  DbgStart, [dbgSession], eax
 
 .cancel:
     ret
