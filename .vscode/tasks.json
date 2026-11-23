@@ -1,0 +1,50 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "FASM: Собрать exe",
+      "type": "shell",
+      "command": "fasm",
+      "args": [
+        "${workspaceFolder}/gui/main.c.asm",
+        "${workspaceFolder}/out/bin/miniDbg.exe"
+      ],
+      "options": {
+        "env": {
+          "INCLUDE": "D:/prelog/FEditor-v2.0/fasmw/INCLUDE"
+        }
+      },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "FASM: Собрать dll",
+      "type": "shell",
+      "command": "fasm",
+      "args": [
+        "${workspaceFolder}/core/core.c.asm",
+        "${workspaceFolder}/out/bin/miniDbgCore.dll"
+      ],
+      "options": {
+        "env": {
+          "INCLUDE": "D:/prelog/FEditor-v2.0/fasmw/INCLUDE"
+        }
+      },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "FASM: Собрать проект (exe + dll)",
+      "dependsOn": [
+        "FASM: Собрать exe",
+        "FASM: Собрать dll"
+      ],
+      "dependsOrder": "sequence",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}
