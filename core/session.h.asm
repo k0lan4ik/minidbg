@@ -44,18 +44,6 @@ struct DbgSession
 
 ends
 
-EVENT_TYPE_ERROR = 0
-EVENT_TYPE_START = 1
-EVENT_TYPE_END = 2
-EVENT_TYPE_LOG = 3
-EVENT_TYPE_BRKPT = 4
-
-struct  EventSlot
-    eventType           dd ?
-    eventData           dd ?
-    eventText           dd ?
-ends
-
 BREAKPOINT_HARD_NO = 0
 BREAKPOINT_HARD_D1 = 1
 BREAKPOINT_HARD_D2 = 2
