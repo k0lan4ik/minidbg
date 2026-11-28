@@ -37,7 +37,7 @@ You need [FASM](https://flatassembler.net/).
 2. Open `gui/main.c.asm` in FASM and compile. FASM creates main.c.exe, rename to miniDbg.exe
 3. Move compiled files to one folder
 
-#### if you use vscode 
+#### if you use VS Code 
 
 1. Open repo in VS Code
 2. Use task `FASM: Собрать проект`
