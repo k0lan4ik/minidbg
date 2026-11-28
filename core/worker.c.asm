@@ -1,4 +1,5 @@
 include 'debug.h.asm'
+include 'session.c.asm'
 
 proc DbgWorkerThread uses ebx esi edi, lpParam
     local startupInfo:STARTUPINFO
@@ -45,6 +46,8 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     invoke  WaitForDebugEvent, edi, INFINITE
     test    eax, eax
     jz      .debugLoop
+
+
 
     invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], DBG_CONTINUE
     jmp     .debugLoop
