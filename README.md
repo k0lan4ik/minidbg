@@ -39,7 +39,7 @@ You need [FASM](https://flatassembler.net/).
 
 #### if you use vscode 
 
-1. Open repo in vscode
+1. Open repo in VS Code
 2. Use task `FASM: Собрать проект`
 3. Compiled files will be in the folder `out/bin/`
 
