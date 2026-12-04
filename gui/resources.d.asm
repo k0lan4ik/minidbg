@@ -29,3 +29,15 @@
     hStackList         dd 0
     hLogList           dd 0
     hStatusBar         dd 0
+
+    errorStartText    du 'Не удалось запустить отладку', 0
+    startFormat       du 'Start: start %s. PID %u, main thread %u', 0
+    pauseFormat       du 'Pause: PID %u, reason %u, address 0x%08X', 0
+    resumeFormat      du 'Resume: method %u', 0
+    exitFormat        du 'Exit: code %u', 0
+    logFormat         du 'Log: %s', 0
+    errorFormat       du 'Error: status %u: %s', 0
+    errorShortFormat  du 'Error: status %u', 0
+    emptyText         du 0
+
+    zeroData          dd 0, 0, 0, 0

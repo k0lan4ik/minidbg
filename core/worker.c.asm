@@ -39,26 +39,39 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     mov     eax, [processInfo.hThread]
     mov     [ebx + DbgSession.mainThreadHandle], eax
 
-    ; TODO: DbgQueueEvent
-
     lea     edi, [debugEvent]
 .debugLoop:
     invoke  WaitForDebugEvent, edi, INFINITE
     test    eax, eax
     jz      .debugLoop
 
+    mov     eax, [edi]
+    stdcall dword[.caseTable + eax * 4], ebx, edi
+    test    eax, eax
+    jz      .endProc
 
-
-    invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], DBG_CONTINUE
+    invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], eax
     jmp     .debugLoop
-    jmp     .endProc
 
 .startFailed:
     ; Отправляем событие Error
     ; TODO: DbgQueueEvent
 
 .endProc:
+    invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], DBG_CONTINUE
     xor     eax, eax
     ret
+
+.caseTable:
+    dd 0
+    dd ExeptionDebugHandler
+    dd CreateThreadDebugHandler 
+    dd CreateProcessDebugHandler
+    dd ExitThreadDebugHandler
+    dd ExitProcessDebugHandler
+    dd LoadDllDebugHandler
+    dd UnloadDllDebugHandler
+    dd OutputDebugStringHandler
+    dd RipHandler
 
 endp

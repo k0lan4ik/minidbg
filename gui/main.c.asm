@@ -4,6 +4,7 @@ entry EntryPoint
 include 'ENCODING/UTF8.INC'
 include 'WIN32W.INC'
 include 'resources.h.asm'
+include '../core/core.h.asm'
 
 DBG_API_VERSION = 00000001h
 
@@ -24,6 +25,7 @@ section '.data' data readable writeable
     nameDbgCreate           db 'DbgCreate', 0
     nameDbgDestroy          db 'DbgDestroy', 0
     nameDbgStart            db 'DbgStart',0
+    nameDbgPollEvent        db 'DbgPollEvent',0
 
     include 'resources.d.asm'
 
@@ -36,11 +38,13 @@ section '.data' data readable writeable
     coreModule      dd 0
     dbgSession      dd 0
 
+
 ;imported fuctoins from core    
     DbgGetApiVersion    dd ?
     DbgCreate           dd ?
     DbgDestroy          dd ?
     DbgStart            dd ?
+    DbgPollEvent        dd ?
 
 
 section '.text' code readable executable
@@ -83,6 +87,11 @@ proc EntryPoint
     test    eax, eax
     jz      .errorFreeLibrary
     mov     [DbgStart], eax
+
+    invoke  GetProcAddress, [coreModule], nameDbgPollEvent
+    test    eax, eax
+    jz      .errorFreeLibrary
+    mov     [DbgPollEvent], eax
 
     stdcall [DbgCreate]
     test    eax, eax

@@ -20,6 +20,7 @@ struct DbgSession
     mainThreadHandle    dd ?
     workerThreadHandle  dd ?
     workerThreadId      dd ?
+    baseAddress         dd ?
 
     ; Exit information
     exitCode            dd ?
