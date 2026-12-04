@@ -54,7 +54,15 @@ proc DbgCreate uses ebx esi
     jz      .exitError
     mov     [ebx + DbgSession.eventMutex], eax
 
+    invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.EventSlot
+    mov     [ebx + DbgSession.eventLastPoll], eax
+    test    eax, eax
+    jz      .errorProcEvent
     jmp     .exitProc
+
+.errorProcEvent:
+    invoke  HeapFree, esi, NULL, [ebx + DbgSession.eventLastPoll]
+    mov     [ebx + DbgSession.eventLastPoll], NULL
 .exitError:
     invoke  HeapFree, esi, NULL, ebx
     xor     ebx, ebx 
@@ -178,19 +186,10 @@ proc DbgStart uses ebx edi esi, session, exePath
     test    eax, eax
     jz      .errorProc
     mov     [ebx + DbgSession.workerThreadHandle], eax
-    
-    invoke  HeapAlloc, [procHeap], HEAP_ZERO_MEMORY, sizeof.EventSlot
-    mov     [ebx + DbgSession.eventLastPoll], eax
-    test    eax, eax
-    jz      .errorProcEvent
-    
 
     mov     eax, TRUE
     jmp     .exitProc
 
-.errorProcEvent:
-    invoke  HeapFree, [procHeap], NULL, [ebx + DbgSession.eventLastPoll]
-    mov     [ebx + DbgSession.eventLastPoll], NULL
 .errorProc:    
     invoke  HeapFree, [procHeap], NULL, [ebx + DbgSession.exePath]
     mov     [ebx + DbgSession.exePath], NULL

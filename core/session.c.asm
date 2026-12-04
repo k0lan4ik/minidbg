@@ -200,7 +200,12 @@ proc ExitProcessDebugHandler, session, pEvent
     mov     ecx, [pEvent]
     mov     edx, [ecx + DEBUG_EVENT.uExitProcess + EXIT_PROCESS_DEBUG_INFO.dwExitCode]
     mov     [eax + EventDataExit.retCode], edx
-    stdcall DbgAddEvent, EVENT_TYPE_EXIT, NULL, eax, [session]
+
+    mov     ecx, [session]
+    mov     [ecx + DbgSession.exitCode], edx
+    mov     [ecx + DbgSession.hasExitCode], TRUE
+
+    stdcall DbgAddEvent, EVENT_TYPE_EXIT, NULL, eax, [session] 
 
 .endProc:
     xor     eax, eax

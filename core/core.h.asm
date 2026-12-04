@@ -5,6 +5,15 @@ EVENT_TYPE_RESUME = 3
 EVENT_TYPE_EXIT = 4
 EVENT_TYPE_LOG = 5
 
+EVENT_LOG_TYPE_UNKNOWN = 0
+EVENT_LOG_TYPE_LOAD_DLL = 1
+EVENT_LOG_TYPE_UNLOAD_DLL = 2
+EVENT_LOG_TYPE_START_THERAD = 3
+EVENT_LOG_TYPE_EXIT_THERAD = 4
+EVENT_LOG_TYPE_OUTPUT_DEBUG_STRING = 5
+
+EVENT_ERROR_STATUS_UNKNOWN = 0
+EVENT_ERROR_STATUS_START = 1
 
 struct EventDataStart
     PID     dd ?
@@ -26,7 +35,7 @@ struct EventDataExit
 ends
 
 struct EventDataLog
-    level   dd ?
+    type   dd ?
 ends
 
 struct EventDataError

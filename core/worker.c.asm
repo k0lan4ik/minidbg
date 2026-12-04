@@ -48,17 +48,25 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     mov     eax, [edi]
     stdcall dword[.caseTable + eax * 4], ebx, edi
     test    eax, eax
-    jz      .endProc
+    jz      .endLoop
 
     invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], eax
     jmp     .debugLoop
 
 .startFailed:
-    ; Отправляем событие Error
-    ; TODO: DbgQueueEvent
+    invoke  GetProcessHeap
+    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataError
+    test    eax, eax
+    jz      .endProc
 
-.endProc:
+    mov     [eax + EventDataError.status], EVENT_ERROR_STATUS_START
+    stdcall DbgAddEvent, EVENT_TYPE_ERROR, NULL, eax, ebx 
+    jmp     .endProc
+
+.endLoop:
     invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], DBG_CONTINUE
+    mov     [ebx + DbgSession.state], DBG_STATE_IDLE
+.endProc:
     xor     eax, eax
     ret
 
