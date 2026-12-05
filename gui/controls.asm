@@ -341,7 +341,42 @@ proc LogEvent uses ebx esi edi, slot
     jmp     .add
 
 .log:
-    cinvoke wsprintfW, edi, logFormat, ecx
+    mov     eax, [ebx + EventDataLog.type]
+    cmp     eax, EVENT_LOG_TYPE_LOAD_DLL
+    je      .logLoadDll
+    cmp     eax, EVENT_LOG_TYPE_UNLOAD_DLL
+    je      .logUnloadDll
+    cmp     eax, EVENT_LOG_TYPE_CREATE_THERAD
+    je      .logCreateThread
+    cmp     eax, EVENT_LOG_TYPE_EXIT_THERAD
+    je      .logExitThread
+    cmp     eax, EVENT_LOG_TYPE_OUTPUT_DEBUG_STRING
+    je      .logDebugString
+    cmp     eax, EVENT_LOG_TYPE_EXCEPTION
+    je      .logException
+    cinvoke wsprintfW, edi, logUnknownFormat, eax
+    jmp     .add
+
+.logLoadDll:
+    cinvoke wsprintfW, edi, loadDllFormat, ecx, [ebx + EventDataLog.address]
+    jmp     .add
+.logUnloadDll:
+    cinvoke wsprintfW, edi, unloadDllFormat, [ebx + EventDataLog.address]
+    jmp     .add
+.logCreateThread:
+    cinvoke wsprintfW, edi, createThreadFormat, \
+            [ebx + EventDataLog.threadId], [ebx + EventDataLog.address]
+    jmp     .add
+.logExitThread:
+    cinvoke wsprintfW, edi, exitThreadFormat, \
+            [ebx + EventDataLog.threadId], [ebx + EventDataLog.value]
+    jmp     .add
+.logDebugString:
+    cinvoke wsprintfW, edi, debugStringFormat, ecx
+    jmp     .add
+.logException:
+    cinvoke wsprintfW, edi, exceptionFormat, [ebx + EventDataLog.value], \
+            [ebx + EventDataLog.address], [ebx + EventDataLog.threadId]
     jmp     .add
 
 .error:

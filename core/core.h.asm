@@ -8,9 +8,14 @@ EVENT_TYPE_LOG = 5
 EVENT_LOG_TYPE_UNKNOWN = 0
 EVENT_LOG_TYPE_LOAD_DLL = 1
 EVENT_LOG_TYPE_UNLOAD_DLL = 2
-EVENT_LOG_TYPE_START_THERAD = 3
+EVENT_LOG_TYPE_CREATE_THERAD = 3
 EVENT_LOG_TYPE_EXIT_THERAD = 4
 EVENT_LOG_TYPE_OUTPUT_DEBUG_STRING = 5
+EVENT_LOG_TYPE_EXCEPTION = 6
+EVENT_ERROR_STATUS_RIP   = 7
+
+DBG_DLL_PATH_CHARS       = 1024
+DBG_DEBUG_STRING_MAX     = 4096
 
 EVENT_ERROR_STATUS_UNKNOWN = 0
 EVENT_ERROR_STATUS_START = 1
@@ -35,11 +40,15 @@ struct EventDataExit
 ends
 
 struct EventDataLog
-    type   dd ?
+    type        dd ?
+    threadId    dd ?
+    address     dd ?
+    value       dd ?
 ends
 
 struct EventDataError
-    status  dd ?
+    status      dd ?
+    win32Error  dd ?
 ends
 
 struct  EventSlot

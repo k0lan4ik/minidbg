@@ -60,6 +60,12 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     jz      .endProc
 
     mov     [eax + EventDataError.status], EVENT_ERROR_STATUS_START
+    push    eax
+    invoke  GetLastError
+    xchg    eax, edx
+    pop     eax
+    mov     [eax + EventDataError.win32Error], edx
+
     stdcall DbgAddEvent, EVENT_TYPE_ERROR, NULL, eax, ebx 
     jmp     .endProc
 

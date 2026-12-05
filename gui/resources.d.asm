@@ -40,4 +40,12 @@
     errorShortFormat  du 'Error: status %u', 0
     emptyText         du 0
 
+    loadDllFormat       du 'Module loaded: %s at 0x%08X', 0
+    unloadDllFormat     du 'Module unloaded: 0x%08X', 0
+    createThreadFormat  du 'Thread created: TID %u, start 0x%08X', 0
+    exitThreadFormat    du 'Thread exited: TID %u, code %u', 0
+    debugStringFormat   du 'Debug string: %s', 0
+    exceptionFormat     du 'Exception 0x%08X at 0x%08X, TID %u', 0
+    logUnknownFormat    du 'Log: unknown type %u', 0
+
     zeroData          dd 0, 0, 0, 0
