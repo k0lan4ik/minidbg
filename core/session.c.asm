@@ -158,6 +158,7 @@ proc StringCopy uses esi edi, source, isUnicode
     ret
 endp
 
+
 proc ThreadAdd uses ebx esi, session, threadId, hThread
     mov     ebx, [session]
     mov     ecx, [ebx + DbgSession.threadCount]
@@ -193,7 +194,7 @@ proc ThreadRemove uses ebx esi edi, session, threadId
 .found:
     dec     [ebx + DbgSession.threadCount]
     mov     eax, [ebx + DbgSession.threadCount]
-    lea     edi, [ebx + DbgSession.threads + eax * 8]  
+    lea     edi, [ebx + DbgSession.threads + eax * 8]
     mov     eax, [edi]
     mov     [esi], eax
     mov     eax, [edi + 4]
@@ -204,6 +205,7 @@ proc ThreadRemove uses ebx esi edi, session, threadId
     xor     eax, eax
     ret
 endp
+
 
 proc ThreadFind uses ebx esi, session, threadId
     mov     ebx, [session]
@@ -227,7 +229,6 @@ proc ThreadFind uses ebx esi, session, threadId
 endp
 
 
-; Ставит TF в EFlags потока. TRUE при успехе, FALSE при ошибке (SetLastError выставлен).
 proc ThreadSetTrap uses ebx, session, threadId
     local ctx:DBG_CONTEXT
 
@@ -257,6 +258,7 @@ proc ThreadSetTrap uses ebx, session, threadId
     xor     eax, eax
     ret
 endp
+
 
 proc DbgGetStopEip uses ebx esi, session
     local ctx:DBG_CONTEXT
@@ -311,6 +313,35 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     jmp     .stopHere
 
 .notInitial:
+    mov     edx, [edi + DEBUG_EVENT.uException + \
+                  EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
+    mov     eax, [ebx + DbgSession.tempBpAddr]
+    test    eax, eax
+    jz      .checkUser
+    cmp     edx, eax
+    jne     .checkUser
+    stdcall BpClearTemp, ebx
+    mov     edx, [edi + DEBUG_EVENT.uException + \
+                  EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
+    stdcall ThreadSetEip, ebx, [edi + DEBUG_EVENT.dwThreadId], edx
+    mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_TEMP
+    mov     eax, [edi + DEBUG_EVENT.dwThreadId]
+    jmp     .stopHere
+
+.checkUser:
+    mov     edx, [edi + DEBUG_EVENT.uException + \
+                  EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
+    stdcall BpFind, ebx, edx
+    cmp     eax, -1
+    je      .notListed
+    mov     edx, [edi + DEBUG_EVENT.uException + \
+                  EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
+    stdcall ThreadSetEip, ebx, [edi + DEBUG_EVENT.dwThreadId], edx
+    mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_BREAKPOINT
+    mov     eax, [edi + DEBUG_EVENT.dwThreadId]
+    jmp     .stopHere
+
+.notListed:
     cmp     [ebx + DbgSession.pauseRequested], 0
     je      .log
     mov     [ebx + DbgSession.pauseRequested], 0
@@ -319,7 +350,6 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     jmp     .stopHere
 
 .isSingleStep:
-    ; Шаг: принимаем только ожидаемый от нужного потока
     cmp     [ebx + DbgSession.stepPending], 0
     je      .log
     mov     eax, [edi + DEBUG_EVENT.dwThreadId]
@@ -327,7 +357,21 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     jne     .log
     mov     [ebx + DbgSession.stepPending], 0
     mov     esi, DBG_CONTINUE
+
+    cmp     [ebx + DbgSession.bpReinsert], 0
+    je      @F
+    stdcall BpWriteInt3, ebx, [ebx + DbgSession.bpReinsert]
+    mov     [ebx + DbgSession.bpReinsert], 0
+@@:
+    cmp     [ebx + DbgSession.stepSilent], 0
+    je      .stepStop
+    mov     [ebx + DbgSession.stepSilent], 0
+    stdcall ThreadClearTrap, ebx, [edi + DEBUG_EVENT.dwThreadId]
+    jmp     .done
+
+.stepStop:
     mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_STEP
+    mov     eax, [edi + DEBUG_EVENT.dwThreadId]
 
 .stopHere:
     mov     [ebx + DbgSession.stoppedThreadId], eax
@@ -491,13 +535,13 @@ proc LoadDllDebugHandler uses ebx esi edi, session, pEvent
     jae     .closeFile
 
     lea     edx, [pathBuf]
-    cmp     dword [edx], 0x005C005C        
+    cmp     dword [edx], 0x005C005C         ; '\\'
     jne     .copy
-    cmp     dword [edx + 4], 0x005C003F     
+    cmp     dword [edx + 4], 0x005C003F     ; '?\'
     jne     .copy
-    cmp     dword [edx + 8], 0x004E0055   
+    cmp     dword [edx + 8], 0x004E0055     ; 'UN'
     je      .copy
-    add     edx, 8                         
+    add     edx, 8                          ; strip the \\?\ prefix
 .copy:
     stdcall StringCopy, edx, TRUE
     mov     [textPtr], eax
@@ -581,12 +625,12 @@ proc OutputDebugStringHandler uses ebx esi edi, session, pEvent
         [edi + DEBUG_EVENT.uDebugString + OUTPUT_DEBUG_STRING_INFO.lpDebugStringData], ecx, esi, eax
     test    eax, eax
     jnz     @F
-    cmp     [bytesRead], 0              ; частичное чтение тоже годится
+    cmp     [bytesRead], 0
     je      .endProc
 @@:
     mov     ecx, [bytesRead]
     lea     edx, [buffer]
-    mov     word [edx + ecx], 0         ; терминатор, в буфере запас 2 байта
+    mov     word [edx + ecx], 0
 
     cmp     word [edi + DEBUG_EVENT.uDebugString + OUTPUT_DEBUG_STRING_INFO.fUnicode], 0
     jne     .unicode
@@ -632,7 +676,7 @@ proc TrimLineEnd uses edi, text
     cld
     repne   scasw
     jnz     .done
-    sub     edi, 2                   
+    sub     edi, 2
 .trim:
     cmp     edi, [text]
     jbe     .done
@@ -685,5 +729,181 @@ proc DbgPostError uses ebx, session, status, win32Error
 
     stdcall DbgAddEvent, EVENT_TYPE_ERROR, NULL, eax, [session]
 .done:
+    ret
+endp
+
+
+proc BpClearTemp uses ebx, session
+    mov     ebx, [session]
+    mov     eax, [ebx + DbgSession.tempBpAddr]
+    test    eax, eax
+    jz      .done
+    stdcall BpWriteByte, ebx, eax, [ebx + DbgSession.tempBpOrig]
+    mov     [ebx + DbgSession.tempBpAddr], 0
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+; Skips the temporary breakpoint when a user breakpoint already sits at the address.
+proc BpSetTemp uses ebx, session, address
+    local   orig:DWORD
+    local   bytesRead:DWORD
+
+    mov     ebx, [session]
+    stdcall BpClearTemp, ebx
+
+    mov     eax, [address]
+    test    eax, eax
+    jz      .done
+    stdcall BpFind, ebx, eax
+    cmp     eax, -1
+    jne     .done
+
+    mov     [orig], 0
+    mov     [bytesRead], 0
+    lea     ecx, [bytesRead]
+    lea     edx, [orig]
+    invoke  ReadProcessMemory, [ebx + DbgSession.processHandle], [address], \
+            edx, 1, ecx
+    test    eax, eax
+    jz      .done
+    cmp     [bytesRead], 1
+    jne     .done
+
+    stdcall BpWriteInt3, ebx, [address]
+    test    eax, eax
+    jz      .done
+
+    mov     eax, [address]
+    mov     [ebx + DbgSession.tempBpAddr], eax
+    mov     eax, [orig]
+    mov     [ebx + DbgSession.tempBpOrig], eax
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc BpFind uses ebx esi, session, address
+    mov     ebx, [session]
+    mov     ecx, [ebx + DbgSession.bpCount]
+    lea     esi, [ebx + DbgSession.bps]
+    mov     edx, [address]
+    xor     eax, eax
+.loop:
+    cmp     eax, ecx
+    jae     .none
+    cmp     [esi + eax * 8], edx
+    je      .found
+    inc     eax
+    jmp     .loop
+.found:
+    ret
+.none:
+    mov     eax, -1
+    ret
+endp
+
+
+proc BpWriteByte uses ebx, session, address, value
+    local   patch:DWORD
+    local   bytesWritten:DWORD
+
+    mov     ebx, [session]
+    mov     eax, [value]
+    mov     [patch], eax
+    mov     [bytesWritten], 0
+    lea     ecx, [bytesWritten]
+    lea     edx, [patch]
+    invoke  WriteProcessMemory, [ebx + DbgSession.processHandle], [address], \
+            edx, 1, ecx
+    test    eax, eax
+    jz      .fail
+    invoke  FlushInstructionCache, [ebx + DbgSession.processHandle], [address], 1
+    mov     eax, TRUE
+    ret
+.fail:
+    xor     eax, eax
+    ret
+endp
+
+
+proc BpWriteInt3 uses ebx, session, address
+    stdcall BpWriteByte, [session], [address], 0xCC
+    ret
+endp
+
+
+proc BpMaskBuffer uses ebx esi edi, session, baseAddr, pBuf, count
+    mov     ebx, [session]
+    mov     ecx, [ebx + DbgSession.bpCount]
+    lea     esi, [ebx + DbgSession.bps]
+.loop:
+    test    ecx, ecx
+    jz      .done
+    mov     eax, [esi]
+    sub     eax, [baseAddr]
+    cmp     eax, [count]
+    jae     .next
+    mov     edx, [esi + 4]
+    mov     edi, [pBuf]
+    mov     [edi + eax], dl
+.next:
+    add     esi, 8
+    dec     ecx
+    jmp     .loop
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc ThreadSetEip uses esi, session, threadId, newEip
+    local   ctx:DBG_CONTEXT
+
+    stdcall ThreadFind, [session], [threadId]
+    test    eax, eax
+    jz      .fail
+    mov     esi, eax
+
+    mov     [ctx.ContextFlags], DBG_CONTEXT_CONTROL
+    lea     ecx, [ctx]
+    invoke  GetThreadContext, esi, ecx
+    test    eax, eax
+    jz      .fail
+
+    mov     eax, [newEip]
+    mov     [ctx.Eip], eax
+    lea     ecx, [ctx]
+    invoke  SetThreadContext, esi, ecx
+    ret
+.fail:
+    xor     eax, eax
+    ret
+endp
+
+
+proc ThreadClearTrap uses esi, session, threadId
+    local   ctx:DBG_CONTEXT
+
+    stdcall ThreadFind, [session], [threadId]
+    test    eax, eax
+    jz      .fail
+    mov     esi, eax
+
+    mov     [ctx.ContextFlags], DBG_CONTEXT_CONTROL
+    lea     ecx, [ctx]
+    invoke  GetThreadContext, esi, ecx
+    test    eax, eax
+    jz      .fail
+
+    and     [ctx.EFlags], not TRAP_FLAG
+    lea     ecx, [ctx]
+    invoke  SetThreadContext, esi, ecx
+    ret
+.fail:
+    xor     eax, eax
     ret
 endp

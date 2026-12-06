@@ -65,7 +65,7 @@ proc DbgCreate uses ebx esi
     jz      .exitError
     mov     [ebx + DbgSession.eventMutex], eax
 
-    invoke  CreateEventW, NULL, FALSE, FALSE, NULL  
+    invoke  CreateEventW, NULL, FALSE, FALSE, NULL
     test    eax, eax
     jz      .exitError
     mov     [ebx + DbgSession.commandEvent], eax
@@ -111,7 +111,7 @@ proc DbgDestroy uses ebx edi, session
 @@:
     invoke  WaitForSingleObject, [ebx + DbgSession.workerThreadHandle], 5000
     cmp     eax, WAIT_OBJECT_0
-    jne     .exitProc                    
+    jne     .exitProc
     invoke  CloseHandle, [ebx + DbgSession.workerThreadHandle]
     mov     [ebx + DbgSession.workerThreadHandle], 0
 .noWorker:
@@ -203,7 +203,7 @@ proc DbgStart uses ebx edi esi, session, exePath
     repne scasw
     jnz     .exitProc
     mov     edi, DBG_PATH_MAX_LENGHT
-    sub     edi, ecx                        
+    sub     edi, ecx
     lea     esi, [edi * 2]
 
     invoke  GetProcessHeap
@@ -234,6 +234,10 @@ proc DbgStart uses ebx edi esi, session, exePath
     mov     [ebx + DbgSession.stepPending], eax
     mov     [ebx + DbgSession.stepThreadId], eax
     mov     [ebx + DbgSession.threadCount], eax
+    mov     [ebx + DbgSession.stepSilent], eax
+    mov     [ebx + DbgSession.bpReinsert], eax
+    mov     [ebx + DbgSession.bpCount], eax
+    mov     [ebx + DbgSession.tempBpAddr], eax
     invoke  ResetEvent, [ebx + DbgSession.commandEvent]
 
     mov     [ebx + DbgSession.state], DBG_STATE_ACTIVE
@@ -253,6 +257,7 @@ proc DbgStart uses ebx edi esi, session, exePath
 .exitProc:
     ret
 endp
+
 
 proc DbgPollEvent uses ebx esi edi, session
     local   procHeap:DWORD
@@ -308,6 +313,7 @@ proc DbgPollEvent uses ebx esi edi, session
     ret
 endp
 
+
 proc DbgSendCommand uses ebx, session, cmd
     mov     ebx, [session]
     mov     ecx, [cmd]
@@ -322,6 +328,7 @@ proc DbgSendCommand uses ebx, session, cmd
     ret
 endp
 
+
 proc DbgResume uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
@@ -334,6 +341,7 @@ proc DbgResume uses ebx, session
     ret
 endp
 
+
 proc DbgStep uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
@@ -345,6 +353,22 @@ proc DbgStep uses ebx, session
 .done:
     ret
 endp
+
+
+proc DbgRunTo uses ebx, session, address
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.stopped], 0
+    je      .done
+    mov     eax, [address]
+    mov     [ebx + DbgSession.commandArg], eax
+    stdcall DbgSendCommand, ebx, DBG_CMD_RUNTO
+.done:
+    ret
+endp
+
 
 proc DbgPause uses ebx, session
     xor     eax, eax
@@ -360,6 +384,7 @@ proc DbgPause uses ebx, session
     ret
 endp
 
+
 proc DbgStop uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
@@ -374,6 +399,7 @@ proc DbgStop uses ebx, session
 .done:
     ret
 endp
+
 
 proc DbgGetRegisters uses ebx esi edi, session, pRegs
     local   ctx:DBG_CONTEXT
@@ -441,6 +467,7 @@ proc DbgGetRegisters uses ebx esi edi, session, pRegs
     ret
 endp
 
+
 proc DbgReadMemory uses ebx, session, readAddress, pBuffer, byteCount
     local   bytesRead:DWORD
 
@@ -455,7 +482,86 @@ proc DbgReadMemory uses ebx, session, readAddress, pBuffer, byteCount
     lea     ecx, [bytesRead]
     invoke  ReadProcessMemory, [ebx + DbgSession.processHandle], \
             [readAddress], [pBuffer], [byteCount], ecx
-    mov     eax, [bytesRead]            ; частичное чтение допустимо
+    stdcall BpMaskBuffer, ebx, [readAddress], [pBuffer], [bytesRead]
+    mov     eax, [bytesRead]
+.done:
+    ret
+endp
+
+
+proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
+    local   orig:DWORD
+    local   bytesRead:DWORD
+
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.stopped], 0
+    je      .done
+
+    stdcall BpFind, ebx, [bpAddress]
+    cmp     eax, -1
+    je      .add
+
+    mov     esi, eax
+    lea     edi, [ebx + DbgSession.bps + esi * 8]
+    stdcall BpWriteByte, ebx, [bpAddress], [edi + 4]
+    dec     [ebx + DbgSession.bpCount]
+    mov     ecx, [ebx + DbgSession.bpCount]
+    lea     edx, [ebx + DbgSession.bps + ecx * 8]
+    mov     eax, [edx]
+    mov     [edi], eax
+    mov     eax, [edx + 4]
+    mov     [edi + 4], eax
+    mov     eax, TRUE
+    jmp     .done
+
+.add:
+    cmp     [ebx + DbgSession.bpCount], DBG_MAX_BREAKPOINTS
+    jae     .fail
+
+    mov     [orig], 0
+    mov     [bytesRead], 0
+    lea     ecx, [bytesRead]
+    lea     edx, [orig]
+    invoke  ReadProcessMemory, [ebx + DbgSession.processHandle], [bpAddress], \
+            edx, 1, ecx
+    test    eax, eax
+    jz      .fail
+    cmp     [bytesRead], 1
+    jne     .fail
+
+    stdcall BpWriteInt3, ebx, [bpAddress]
+    test    eax, eax
+    jz      .fail
+
+    mov     ecx, [ebx + DbgSession.bpCount]
+    lea     edx, [ebx + DbgSession.bps + ecx * 8]
+    mov     eax, [bpAddress]
+    mov     [edx], eax
+    mov     eax, [orig]
+    mov     [edx + 4], eax
+    inc     [ebx + DbgSession.bpCount]
+    mov     eax, TRUE
+    jmp     .done
+
+.fail:
+    xor     eax, eax
+.done:
+    ret
+endp
+
+
+proc DbgIsBreakpoint uses ebx, session, address
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    stdcall BpFind, ebx, [address]
+    cmp     eax, -1
+    setne   al
+    movzx   eax, al
 .done:
     ret
 endp
@@ -477,6 +583,9 @@ section '.edata' export data readable
         DbgPause, 'DbgPause', \
         DbgStop, 'DbgStop', \
         DbgGetRegisters, 'DbgGetRegisters', \
+        DbgToggleBreakpoint, 'DbgToggleBreakpoint', \
+        DbgIsBreakpoint, 'DbgIsBreakpoint', \
+        DbgRunTo, 'DbgRunTo', \
         DbgReadMemory, 'DbgReadMemory'
 
 

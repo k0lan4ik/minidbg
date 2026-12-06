@@ -1,28 +1,26 @@
 format PE GUI 4.0
 entry EntryPoint
 
-
 include 'ENCODING/UTF8.INC'
 include 'WIN32W.INC'
 include 'resources.h.asm'
 include '../core/core.h.asm'
-
 
 DBG_API_VERSION = 00000001h
 
 
 section '.data' data readable writeable
 
-    className       du 'MiniDbgWindow',0
-    windowTitle     du 'MiniDbg',0
-    dllName         du 'miniDbgCore.dll',0
+    className       du 'MiniDbgWindow', 0
+    windowTitle     du 'MiniDbg', 0
+    dllName         du 'miniDbgCore.dll', 0
+    disasmDllName   du 'DISASSEMBLER.DLL', 0
 
-    errorText           du 'Не удалось создать окно.', 0
-    errorLoadDll        du 'Не удалось загрузить miniDbgCore.dll',0
-    errorVersionCore    du 'Неподдерживаемая версия miniDbgCore.dll', 0
-    errorCreateDbg      du 'Не удалось создать сеанс отладки', 0
+    errorText           du 'Failed to create the window.', 0
+    errorLoadDll        du 'Failed to load miniDbgCore.dll', 0
+    errorVersionCore    du 'Unsupported miniDbgCore.dll version', 0
+    errorCreateDbg      du 'Failed to create a debug session', 0
 
-;imported name fuctoins from core
     nameDbgGetApiVersion    db 'DbgGetApiVersion', 0
     nameDbgCreate           db 'DbgCreate', 0
     nameDbgDestroy          db 'DbgDestroy', 0
@@ -33,7 +31,12 @@ section '.data' data readable writeable
     nameDbgPause            db 'DbgPause', 0
     nameDbgStop             db 'DbgStop', 0
     nameDbgGetRegisters     db 'DbgGetRegisters', 0
+    nameDbgToggleBreakpoint db 'DbgToggleBreakpoint', 0
+    nameDbgRunTo            db 'DbgRunTo', 0
+    nameDbgIsBreakpoint     db 'DbgIsBreakpoint', 0
     nameDbgReadMemory       db 'DbgReadMemory', 0
+
+    nameDisStart            db 'DisStart', 0
 
     include 'resources.d.asm'
 
@@ -44,9 +47,11 @@ section '.data' data readable writeable
     msg             MSG
 
     coreModule      dd 0
+    disasmModule    dd 0
     dbgSession      dd 0
+    hMainWnd        dd 0
+    hAccel          dd 0
 
-;imported fuctoins from core
     DbgGetApiVersion    dd ?
     DbgCreate           dd ?
     DbgDestroy          dd ?
@@ -57,11 +62,15 @@ section '.data' data readable writeable
     DbgPause            dd ?
     DbgStop             dd ?
     DbgGetRegisters     dd ?
+    DbgToggleBreakpoint dd ?
+    DbgIsBreakpoint     dd ?
     DbgReadMemory       dd ?
+    DbgRunTo            dd ?
+
+    DisasmStart         dd 0
 
 
 section '.text' code readable executable
-
 
 proc EntryPoint
     invoke  GetModuleHandleW, NULL
@@ -71,10 +80,12 @@ proc EntryPoint
     test    eax, eax
     jz      .errorRegister
 
+    invoke  LoadAcceleratorsW, [wc.hInstance], IDR_ACCEL
+    mov     [hAccel], eax
+
     invoke  LoadLibraryW, dllName
     test    eax, eax
     jz      .errorLoadDll
-
     mov     [coreModule], eax
 
     invoke  GetProcAddress, [coreModule], nameDbgGetApiVersion
@@ -131,15 +142,37 @@ proc EntryPoint
     jz      .errorFreeLibrary
     mov     [DbgGetRegisters], eax
 
+    invoke  GetProcAddress, [coreModule], nameDbgToggleBreakpoint
+    test    eax, eax
+    jz      .errorFreeLibrary
+    mov     [DbgToggleBreakpoint], eax
+
+    invoke  GetProcAddress, [coreModule], nameDbgIsBreakpoint
+    test    eax, eax
+    jz      .errorFreeLibrary
+    mov     [DbgIsBreakpoint], eax
+
+    invoke  GetProcAddress, [coreModule], nameDbgRunTo
+    test    eax, eax
+    jz      .errorFreeLibrary
+    mov     [DbgRunTo], eax
+
     invoke  GetProcAddress, [coreModule], nameDbgReadMemory
     test    eax, eax
     jz      .errorFreeLibrary
     mov     [DbgReadMemory], eax
 
+    invoke  LoadLibraryW, disasmDllName
+    mov     [disasmModule], eax
+    test    eax, eax
+    jz      @F
+    invoke  GetProcAddress, [disasmModule], nameDisStart
+    mov     [DisasmStart], eax
+@@:
+
     stdcall [DbgCreate]
     test    eax, eax
     jz      .errorCreate
-
     mov     [dbgSession], eax
 
     invoke  InitCommonControlsEx, icc
@@ -150,45 +183,48 @@ proc EntryPoint
             WS_OVERLAPPEDWINDOW + WS_VISIBLE, \
             CW_USEDEFAULT, CW_USEDEFAULT, 900, 600, \
             NULL, NULL, [wc.hInstance], NULL
-
     test    eax, eax
     jz      .errorProc
+    mov     [hMainWnd], eax
 
 .messageLoop:
     invoke  GetMessageW, msg, NULL, 0, 0
     test    eax, eax
     jz      .exitProc
 
+    invoke  TranslateAcceleratorW, [hMainWnd], [hAccel], msg
+    test    eax, eax
+    jnz     .messageLoop
+
     invoke  TranslateMessage, msg
     invoke  DispatchMessageW, msg
     jmp     .messageLoop
 
 .errorRegister:
-    invoke  MessageBoxW, NULL, errorText, windowTitle, \
-            MB_OK + MB_ICONERROR
+    invoke  MessageBoxW, NULL, errorText, windowTitle, MB_OK + MB_ICONERROR
     invoke  ExitProcess, 1
 
 .errorLoadDll:
-    invoke  MessageBoxW, NULL, errorLoadDll, windowTitle, \
-            MB_OK + MB_ICONERROR
+    invoke  MessageBoxW, NULL, errorLoadDll, windowTitle, MB_OK + MB_ICONERROR
     invoke  ExitProcess, 1
 
 .errorVersion:
-    invoke  MessageBoxW, NULL, errorVersionCore, windowTitle, \
-            MB_OK + MB_ICONERROR
+    invoke  MessageBoxW, NULL, errorVersionCore, windowTitle, MB_OK + MB_ICONERROR
     jmp     .errorFreeLibrary
 
 .errorCreate:
-    invoke  MessageBoxW, NULL, errorCreateDbg, windowTitle, \
-            MB_OK + MB_ICONERROR
+    invoke  MessageBoxW, NULL, errorCreateDbg, windowTitle, MB_OK + MB_ICONERROR
     jmp     .errorFreeLibrary
 
 .errorProc:
-    invoke  MessageBoxW, NULL, errorText, windowTitle, \
-            MB_OK + MB_ICONERROR
+    invoke  MessageBoxW, NULL, errorText, windowTitle, MB_OK + MB_ICONERROR
     stdcall [DbgDestroy], [dbgSession]
 
 .errorFreeLibrary:
+    cmp     [disasmModule], 0
+    je      @F
+    invoke  FreeLibrary, [disasmModule]
+@@:
     invoke  FreeLibrary, [coreModule]
     invoke  ExitProcess, 1
 
@@ -196,10 +232,13 @@ proc EntryPoint
     mov     eax, [dbgSession]
     test    eax, eax
     jz      .freeAndExit
-
     stdcall [DbgDestroy], [dbgSession]
 
 .freeAndExit:
+    cmp     [disasmModule], 0
+    je      @F
+    invoke  FreeLibrary, [disasmModule]
+@@:
     invoke  FreeLibrary, [coreModule]
     invoke  ExitProcess, [msg.wParam]
 endp
@@ -208,13 +247,10 @@ endp
 proc WindowProc hwnd, uMsg, wParam, lParam
     cmp     [uMsg], WM_CREATE
     je      .create
-
     cmp     [uMsg], WM_COMMAND
     je      .command
-
     cmp     [uMsg], WM_SIZE
     je      .size
-
     cmp     [uMsg], WM_DESTROY
     je      .destroy
 
@@ -241,13 +277,10 @@ proc WindowProc hwnd, uMsg, wParam, lParam
 
     mov     eax, [lParam]
     movzx   ecx, ax
-
     mov     eax, [lParam]
     shr     eax, 16
     movzx   edx, ax
-
     stdcall LayoutControls, [hwnd], ecx, edx
-
 @@:
     xor     eax, eax
     jmp     .endProc
@@ -278,10 +311,28 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     cmp     eax, IDM_DEBUG_STEP
     je      .stepClicked
 
+    cmp     eax, IDC_STEPOVER_BUTTON
+    je      .stepOverClicked
+    cmp     eax, IDM_DEBUG_STEPOVER
+    je      .stepOverClicked
+
+    cmp     eax, IDC_RUNTO_BUTTON
+    je      .runToClicked
+    cmp     eax, IDM_DEBUG_RUNTO
+    je      .runToClicked
+
+    cmp     eax, IDC_TOGGLEBP_BUTTON
+    je      .toggleBpClicked
+    cmp     eax, IDM_DEBUG_TOGGLEBP
+    je      .toggleBpClicked
+
     cmp     eax, IDC_STOP_BUTTON
     je      .stopClicked
     cmp     eax, IDM_DEBUG_STOP
     je      .stopClicked
+
+    cmp     eax, IDC_DISASM_LIST
+    je      .disasmNotify
 
     cmp     eax, IDM_FILE_EXIT
     je      .exitMenu
@@ -309,8 +360,33 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     xor     eax, eax
     jmp     .endProc
 
+.stepOverClicked:
+    stdcall StepOverAction
+    xor     eax, eax
+    jmp     .endProc
+
+.runToClicked:
+    stdcall RunToCursorAction
+    xor     eax, eax
+    jmp     .endProc
+
+.toggleBpClicked:
+    stdcall ToggleBreakpointAtSelection
+    xor     eax, eax
+    jmp     .endProc
+
 .stopClicked:
     stdcall [DbgStop], [dbgSession]
+    xor     eax, eax
+    jmp     .endProc
+
+.disasmNotify:
+    mov     eax, [wParam]
+    shr     eax, 16
+    cmp     eax, 2                      ; LBN_DBLCLK
+    jne     @F
+    stdcall ToggleBreakpointAtSelection
+@@:
     xor     eax, eax
     jmp     .endProc
 
@@ -323,7 +399,6 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     invoke  KillTimer, [hwnd], TIMER_ID
     invoke  PostQuitMessage, 0
     xor     eax, eax
-    jmp     .endProc
 
 .endProc:
     ret

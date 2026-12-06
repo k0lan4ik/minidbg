@@ -27,7 +27,6 @@ DBG_POLL_MS                 = 50
 DBG_ERROR_SEM_TIMEOUT       = 0x79
 DBG_ERROR_INVALID_HANDLE    = 6
 
-; Контекст x86
 TRAP_FLAG                   = 0x100
 DBG_CONTEXT_CONTROL         = 00010001h
 DBG_CONTEXT_FULL            = 00010007h
@@ -36,7 +35,7 @@ DBG_CONTEXT_FULL            = 00010007h
 struct EXCEPTION_RECORD
     ExceptionCode           dd ?
     ExceptionFlags          dd ?
-    ExceptionRecord         dd ? ; PEXCEPTION_RECORD (указатель 4 байта)
+    ExceptionRecord         dd ?
     ExceptionAddress        dd ?
     NumberParameters        dd ?
     ExceptionInformation    dd EXCEPTION_MAXIMUM_PARAMETERS dup (?)

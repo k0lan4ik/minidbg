@@ -1,75 +1,46 @@
 format PE GUI 4.0
 entry start
 
-include 'win32w.inc'
-include 'encoding\utf8.inc'
-
 section '.data' data readable writeable
 
-    ansiMsg     db 'Test: ANSI debug string', 13, 10, 0
-    wideMsg     du 'Test: Unicode string - РїСЂРёРІРµС‚, РјРёСЂ', 13, 10, 0
-    longMsg     db 3000 dup ('L')
-                db 13, 10, 0
-    afterMsg    db 'Test: continued after exception', 13, 10, 0
-    dllName     du 'winmm.dll', 0
+    counter dd 0
 
 section '.text' code readable executable
 
 start:
-    invoke  OutputDebugStringA, ansiMsg
-    invoke  OutputDebugStringW, wideMsg
-    invoke  OutputDebugStringA, longMsg
-    invoke  Sleep, 200
+    mov     eax, 0x11111111
+    mov     ebx, 0x22222222
+    mov     esi, 0x55555555
+    mov     edi, 0x66666666
+    mov     ebp, 0x77777777
 
-    invoke  CreateThread, NULL, 0, ThreadProc, 0, 0, NULL
-    mov     ebx, eax
-    invoke  CreateThread, NULL, 0, ThreadProc, 1, 0, NULL
-    mov     esi, eax
-    invoke  WaitForSingleObject, ebx, 5000
-    invoke  WaitForSingleObject, esi, 5000
-    invoke  CloseHandle, ebx
-    invoke  CloseHandle, esi
-    invoke  Sleep, 200
+    ; Стек: сверху вниз CAFEBABE, "MiniDbg-TEST-OK!", DEADBEEF
+    push    0xDEADBEEF
+    push    0x214B4F2D          ; '-OK!'
+    push    0x54534554          ; 'TEST'
+    push    0x2D676244          ; 'Dbg-'
+    push    0x696E694D          ; 'Mini'
+    push    0xCAFEBABE
 
-    invoke  LoadLibraryW, dllName
-    test    eax, eax
-    jz      @F
-    invoke  FreeLibrary, eax
-@@:
-    invoke  Sleep, 200
+.loop:
+    mov     ecx, 5
+    mov     edx, ecx
+    add     edx, 3
+    sub     edx, 1
+    xor     ecx, ecx
+    lea     ecx, [edx*2 + 1]
+    shl     ecx, 2
+    cmp     ecx, 60
+    jne     .never
+    test    edx, edx
+    call    helper
+    inc     dword [counter]
+    nop
+    jmp     .loop
 
-    int3
+.never:
+    int3                        ; сюда попадать нельзя
 
-    push    sehHandler
-    push    dword [0]
-    mov     [0], esp
-
-    xor     eax, eax
-    mov     dword [eax], 1   
-
-recover:
-    pop     dword [0]
-    add     esp, 4
-
-    invoke  OutputDebugStringA, afterMsg
-    invoke  Sleep, 200
-
-    invoke  ExitProcess, 42
-
-sehHandler:
-    mov     eax, [esp + 12]
-    mov     dword [eax + 0B8h], recover   
-    xor     eax, eax                   
+helper:
+    mov     edx, 0x1234
     ret
-
-proc ThreadProc, param
-    invoke  Sleep, 50
-    mov     eax, [param]
-    add     eax, 7
-    ret
-endp
-
-section '.idata' import data readable writeable
-
-    library kernel32, 'KERNEL32.DLL'
-    include 'api\kernel32.inc'

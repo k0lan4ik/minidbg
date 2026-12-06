@@ -18,7 +18,7 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     mov     ecx, sizeof.PROCESS_INFORMATION
     xor     eax, eax
     rep     stosb
-    
+
     stdcall DbgCheckPe, [ebx + DbgSession.exePath]
     test    eax, eax
     jnz     .checkOk
@@ -63,7 +63,7 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     jmp     .cleanup
 
 .gotEvent:
-    mov     eax, [edi]                    
+    mov     eax, [edi]
     cmp     eax, EXCEPTION_DEBUG_EVENT
     jb      .unknown
     cmp     eax, RIP_EVENT
@@ -73,13 +73,13 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
 .unknown:
     mov     eax, DBG_EXCEPTION_NOT_HANDLED
 .handled:
-    test    eax, eax                        ; 0 означает: процесс завершён
+    test    eax, eax                        ; 0 means the process has exited
     jz      .exited
 
     cmp     [ebx + DbgSession.hasPendingEvent], 0
     je      .doContinue
     mov     [ebx + DbgSession.continueStatus], eax
-    stdcall DbgHandleStop, ebx, edi         ; вернёт статус продолжения
+    stdcall DbgHandleStop, ebx, edi         ; returns the continue status
 .doContinue:
     invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], eax
     jmp     .debugLoop
@@ -112,6 +112,10 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     mov     [ebx + DbgSession.pauseRequested], eax
     mov     [ebx + DbgSession.stepPending], eax
     mov     [ebx + DbgSession.stepThreadId], eax
+    mov     [ebx + DbgSession.stepSilent], eax
+    mov     [ebx + DbgSession.bpReinsert], eax
+    mov     [ebx + DbgSession.bpCount], eax
+    mov     [ebx + DbgSession.tempBpAddr], eax
     mov     [ebx + DbgSession.threadCount], eax
 
     cmp     [ebx + DbgSession.exePath], 0
@@ -137,6 +141,9 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     dd RipHandler
 endp
 
+
+; Returns FALSE only for a PE file whose machine type is not i386.
+; Unreadable or non-PE files return TRUE so CreateProcess reports the error.
 proc DbgCheckPe uses ebx esi, exePath
     local   header[64]:BYTE
     local   peInfo[8]:BYTE
@@ -156,10 +163,10 @@ proc DbgCheckPe uses ebx esi, exePath
     jz      .close
     cmp     [bytesRead], 64
     jne     .close
-    cmp     word [header], 0x5A4D         
+    cmp     word [header], 0x5A4D           ; 'MZ'
     jne     .close
 
-    mov     eax, dword [header + 0x3C]    
+    mov     eax, dword [header + 0x3C]      ; e_lfanew
     invoke  SetFilePointer, ebx, eax, NULL, 0
     cmp     eax, -1
     je      .close
@@ -171,11 +178,11 @@ proc DbgCheckPe uses ebx esi, exePath
     jz      .close
     cmp     [bytesRead], 6
     jne     .close
-    cmp     dword [peInfo], 0x00004550    
+    cmp     dword [peInfo], 0x00004550      ; 'PE',0,0
     jne     .close
-    cmp     word [peInfo + 4], 0x014C      
+    cmp     word [peInfo + 4], 0x014C       ; IMAGE_FILE_MACHINE_I386
     je      .close
-    xor     esi, esi                       
+    xor     esi, esi
 
 .close:
     invoke  CloseHandle, ebx
@@ -183,6 +190,7 @@ proc DbgCheckPe uses ebx esi, exePath
     mov     eax, esi
     ret
 endp
+
 
 proc DbgPollCommand uses ebx, session
     mov     ebx, [session]
@@ -210,11 +218,67 @@ proc DbgPollCommand uses ebx, session
     ret
 endp
 
+
+; If the stopped thread sits on an active breakpoint, restores the original byte,
+; sets TF and records where to put 0xCC back. silent = TRUE for Continue.
+proc BpStepOver uses ebx esi edi, session, silent
+    local   ctx:DBG_CONTEXT
+
+    mov     ebx, [session]
+    cmp     [ebx + DbgSession.bpCount], 0
+    je      .no
+
+    stdcall ThreadFind, ebx, [ebx + DbgSession.stoppedThreadId]
+    test    eax, eax
+    jz      .no
+    mov     esi, eax
+
+    mov     [ctx.ContextFlags], DBG_CONTEXT_CONTROL
+    lea     ecx, [ctx]
+    invoke  GetThreadContext, esi, ecx
+    test    eax, eax
+    jz      .no
+
+    stdcall BpFind, ebx, [ctx.Eip]
+    cmp     eax, -1
+    je      .no
+    lea     edi, [ebx + DbgSession.bps + eax * 8]
+
+    stdcall BpWriteByte, ebx, [edi], [edi + 4]
+    test    eax, eax
+    jz      .no
+
+    or      [ctx.EFlags], TRAP_FLAG
+    lea     ecx, [ctx]
+    invoke  SetThreadContext, esi, ecx
+    test    eax, eax
+    jnz     .ok
+    stdcall BpWriteInt3, ebx, [edi]
+    jmp     .no
+
+.ok:
+    mov     eax, [edi]
+    mov     [ebx + DbgSession.bpReinsert], eax
+    mov     eax, [ebx + DbgSession.stoppedThreadId]
+    mov     [ebx + DbgSession.stepThreadId], eax
+    mov     [ebx + DbgSession.stepPending], TRUE
+    mov     eax, [silent]
+    mov     [ebx + DbgSession.stepSilent], eax
+    mov     eax, TRUE
+    ret
+
+.no:
+    xor     eax, eax
+    ret
+endp
+
+
 proc DbgHandleStop uses ebx esi edi, session, pEvent
     mov     ebx, [session]
     mov     edi, [pEvent]
 
     mov     [ebx + DbgSession.stopped], TRUE
+    stdcall BpClearTemp, ebx
 
     stdcall DbgGetStopEip, ebx
     mov     esi, eax
@@ -252,32 +316,47 @@ proc DbgHandleStop uses ebx esi edi, session, pEvent
     cmp     esi, DBG_CMD_STOP
     je      .stop
     cmp     esi, DBG_CMD_RESUME
-    je      .resume
+    je      .continue
     cmp     esi, DBG_CMD_STEP
     je      .step
-    jmp     .wait                         
+    cmp     esi, DBG_CMD_RUNTO
+    je      .runTo
+    jmp     .wait
+
+.runTo:
+    stdcall BpSetTemp, ebx, [ebx + DbgSession.commandArg]
+    mov     esi, DBG_CMD_RESUME
+
+.continue:
+    stdcall BpStepOver, ebx, TRUE
+    jmp     .release
 
 .step:
+    stdcall BpStepOver, ebx, FALSE
+    test    eax, eax
+    jnz     .release
+
     stdcall ThreadSetTrap, ebx, [ebx + DbgSession.stoppedThreadId]
     test    eax, eax
     jnz     .stepOk
     invoke  GetLastError
     stdcall DbgPostError, ebx, EVENT_ERROR_STATUS_CONTEXT, eax
-    jmp     .wait                          
+    jmp     .wait
 
 .stepOk:
     mov     [ebx + DbgSession.stepPending], TRUE
     mov     eax, [ebx + DbgSession.stoppedThreadId]
     mov     [ebx + DbgSession.stepThreadId], eax
+    mov     [ebx + DbgSession.stepSilent], FALSE
 
-.resume:
+.release:
     mov     [ebx + DbgSession.stopped], FALSE
     mov     [ebx + DbgSession.hasPendingEvent], FALSE
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataResume
     test    eax, eax
     jz      .done
-    mov     [eax + EventDataResume.metod], esi    
+    mov     [eax + EventDataResume.metod], esi      ; esi: DBG_CMD_RESUME or DBG_CMD_STEP
     stdcall DbgAddEvent, EVENT_TYPE_RESUME, NULL, eax, ebx
     jmp     .done
 
