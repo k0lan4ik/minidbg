@@ -2,4 +2,4 @@ out/
 *.exe
 *.dll
 
-!lib/vendor/dissembler.dll
+!lib/dissembler.dll
