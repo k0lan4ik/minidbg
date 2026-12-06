@@ -20,17 +20,17 @@ proc DbgAddEvent uses ebx edi esi, type, string, info, session
     jz      .freeMutex
     mov     edi, eax
     push    edi
-    
+
     mov     ecx, [ebx + DbgSession.eventCount]
 .startMov:
     jecxz   .endMov
     push    ecx
-    
+
     mov     eax, [ebx + DbgSession.eventHead]
     push    eax
-    
+
     inc     eax
-    
+
     xor     edx, edx
     mov     ecx, [ebx + DbgSession.eventCapacity]
     div     ecx
@@ -39,15 +39,15 @@ proc DbgAddEvent uses ebx edi esi, type, string, info, session
     pop     eax
     mov     ecx, sizeof.EventSlot
     mul     ecx
-    
+
     mov     edx, [ebx + DbgSession.eventSlots]
     lea     esi, [edx + eax]
-    
+
     mov     ecx, sizeof.EventSlot
     rep     movsb
 
     pop     ecx
-    dec     ecx 
+    dec     ecx
     jmp     .startMov
 .endMov:
     shl     [ebx + DbgSession.eventCapacity], 1
@@ -62,9 +62,9 @@ proc DbgAddEvent uses ebx edi esi, type, string, info, session
     inc     [ebx + DbgSession.eventCount]
     mov     eax, [ebx + DbgSession.eventTail]
     push    eax
-    
+
     inc     eax
-    
+
     xor     edx, edx
     mov     ecx, [ebx + DbgSession.eventCapacity]
     div     ecx
@@ -82,7 +82,7 @@ proc DbgAddEvent uses ebx edi esi, type, string, info, session
     mov     [eax + EventSlot.eventData], ecx
     mov     ecx, [string]
     mov     [eax + EventSlot.eventText], ecx
-    mov     dword[esp], TRUE 
+    mov     dword[esp], TRUE
 
     invoke  ReleaseMutex, [ebx + DbgSession.eventMutex]
 .endProc:
@@ -104,6 +104,7 @@ proc DbgAddEvent uses ebx edi esi, type, string, info, session
     jmp     .endProc
 endp
 
+
 proc StringCopy uses esi edi, source, isUnicode
     cmp     [isUnicode], 0
     jnz     .copy
@@ -119,7 +120,7 @@ proc StringCopy uses esi edi, source, isUnicode
     jz      .endProc
     xchg    eax, edi
     shr     eax, 1
-    invoke  MultiByteToWideChar, CP_ACP, 0, esi, -1, edi, eax 
+    invoke  MultiByteToWideChar, CP_ACP, 0, esi, -1, edi, eax
     test    eax, eax
     mov     eax, edi
     jnz     .endProc
@@ -134,7 +135,7 @@ proc StringCopy uses esi edi, source, isUnicode
     mov     edi, [source]
     cld
     repne   scasw
-    jnz     .endProc      
+    jnz     .endProc
     sub     edx, ecx
     test    edx, edx
     jz      .endProc
@@ -157,6 +158,135 @@ proc StringCopy uses esi edi, source, isUnicode
     ret
 endp
 
+proc ThreadAdd uses ebx esi, session, threadId, hThread
+    mov     ebx, [session]
+    mov     ecx, [ebx + DbgSession.threadCount]
+    cmp     ecx, DBG_MAX_THREADS
+    jae     .full
+    lea     esi, [ebx + DbgSession.threads + ecx * 8]
+    mov     eax, [threadId]
+    mov     [esi], eax
+    mov     eax, [hThread]
+    mov     [esi + 4], eax
+    inc     [ebx + DbgSession.threadCount]
+    mov     eax, TRUE
+    ret
+.full:
+    xor     eax, eax
+    ret
+endp
+
+
+proc ThreadRemove uses ebx esi edi, session, threadId
+    mov     ebx, [session]
+    mov     ecx, [ebx + DbgSession.threadCount]
+    lea     esi, [ebx + DbgSession.threads]
+    mov     edx, [threadId]
+.find:
+    test    ecx, ecx
+    jz      .notFound
+    cmp     [esi], edx
+    je      .found
+    add     esi, 8
+    dec     ecx
+    jmp     .find
+.found:
+    dec     [ebx + DbgSession.threadCount]
+    mov     eax, [ebx + DbgSession.threadCount]
+    lea     edi, [ebx + DbgSession.threads + eax * 8]  
+    mov     eax, [edi]
+    mov     [esi], eax
+    mov     eax, [edi + 4]
+    mov     [esi + 4], eax
+    mov     eax, TRUE
+    ret
+.notFound:
+    xor     eax, eax
+    ret
+endp
+
+proc ThreadFind uses ebx esi, session, threadId
+    mov     ebx, [session]
+    mov     ecx, [ebx + DbgSession.threadCount]
+    lea     esi, [ebx + DbgSession.threads]
+    mov     edx, [threadId]
+.find:
+    test    ecx, ecx
+    jz      .notFound
+    cmp     [esi], edx
+    je      .found
+    add     esi, 8
+    dec     ecx
+    jmp     .find
+.found:
+    mov     eax, [esi + 4]
+    ret
+.notFound:
+    xor     eax, eax
+    ret
+endp
+
+
+; Ставит TF в EFlags потока. TRUE при успехе, FALSE при ошибке (SetLastError выставлен).
+proc ThreadSetTrap uses ebx, session, threadId
+    local ctx:DBG_CONTEXT
+
+    stdcall ThreadFind, [session], [threadId]
+    test    eax, eax
+    jnz     @F
+    invoke  SetLastError, DBG_ERROR_INVALID_HANDLE
+    xor     eax, eax
+    ret
+@@:
+    mov     ebx, eax
+    mov     [ctx.ContextFlags], DBG_CONTEXT_CONTROL
+    lea     ecx, [ctx]
+    invoke  GetThreadContext, ebx, ecx
+    test    eax, eax
+    jz      .fail
+
+    or      [ctx.EFlags], TRAP_FLAG
+    lea     ecx, [ctx]
+    invoke  SetThreadContext, ebx, ecx
+    test    eax, eax
+    jz      .fail
+
+    mov     eax, TRUE
+    ret
+.fail:
+    xor     eax, eax
+    ret
+endp
+
+proc DbgGetStopEip uses ebx esi, session
+    local ctx:DBG_CONTEXT
+
+    mov     ebx, [session]
+    stdcall ThreadFind, ebx, [ebx + DbgSession.stoppedThreadId]
+    test    eax, eax
+    jz      .none
+    mov     esi, eax
+
+    mov     [ctx.ContextFlags], DBG_CONTEXT_CONTROL
+    lea     ecx, [ctx]
+    invoke  GetThreadContext, esi, ecx
+    test    eax, eax
+    jz      .none
+
+    test    [ctx.EFlags], TRAP_FLAG
+    jz      @F
+    and     [ctx.EFlags], not TRAP_FLAG
+    lea     ecx, [ctx]
+    invoke  SetThreadContext, esi, ecx
+@@:
+    mov     eax, [ctx.Eip]
+    ret
+.none:
+    xor     eax, eax
+    ret
+endp
+
+
 proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     mov     ebx, [session]
     mov     edi, [pEvent]
@@ -167,13 +297,41 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     cmp     eax, EXCEPTION_BREAKPOINT
     je      .isBreakpoint
     cmp     eax, STATUS_WX86_BREAKPOINT
-    jne     .log
+    je      .isBreakpoint
+    cmp     eax, EXCEPTION_SINGLE_STEP
+    je      .isSingleStep
+    jmp     .log
 
 .isBreakpoint:
     mov     esi, DBG_CONTINUE
     cmp     [ebx + DbgSession.stopReason], DBG_STOP_REASON_NONE
-    jne     .log
+    jne     .notInitial
     mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_INITIAL_BREAKPOINT
+    mov     eax, [edi + DEBUG_EVENT.dwThreadId]
+    jmp     .stopHere
+
+.notInitial:
+    cmp     [ebx + DbgSession.pauseRequested], 0
+    je      .log
+    mov     [ebx + DbgSession.pauseRequested], 0
+    mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_MANUAL
+    mov     eax, [ebx + DbgSession.mainThreadId]
+    jmp     .stopHere
+
+.isSingleStep:
+    ; Шаг: принимаем только ожидаемый от нужного потока
+    cmp     [ebx + DbgSession.stepPending], 0
+    je      .log
+    mov     eax, [edi + DEBUG_EVENT.dwThreadId]
+    cmp     eax, [ebx + DbgSession.stepThreadId]
+    jne     .log
+    mov     [ebx + DbgSession.stepPending], 0
+    mov     esi, DBG_CONTINUE
+    mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_STEP
+
+.stopHere:
+    mov     [ebx + DbgSession.stoppedThreadId], eax
+    mov     [ebx + DbgSession.hasPendingEvent], TRUE
     jmp     .done
 
 .log:
@@ -199,16 +357,21 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     ret
 endp
 
+
 proc CreateThreadDebugHandler uses ebx, session, pEvent
     mov     ebx, [session]
-    
+
+    mov     edx, [pEvent]
+    stdcall ThreadAdd, ebx, [edx + DEBUG_EVENT.dwThreadId], \
+            [edx + DEBUG_EVENT.uCreateThread + CREATE_THREAD_DEBUG_INFO.hThread]
+
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataLog
     test    eax, eax
     jz      .endProc
 
     mov     edx, [pEvent]
-    mov     [eax + EventDataLog.type], EVENT_LOG_TYPE_CREATE_THERAD
+    mov     [eax + EventDataLog.type], EVENT_LOG_TYPE_CREATE_THREAD
 
     mov     ecx, [edx + DEBUG_EVENT.dwThreadId]
     mov     [eax + EventDataLog.threadId], ecx
@@ -219,9 +382,10 @@ proc CreateThreadDebugHandler uses ebx, session, pEvent
     stdcall DbgAddEvent, EVENT_TYPE_LOG, NULL, eax, ebx
 
 .endProc:
-    mov     eax,  DBG_CONTINUE
+    mov     eax, DBG_CONTINUE
     ret
 endp
+
 
 proc CreateProcessDebugHandler uses ebx edi esi, session, pEvent
     mov     ebx, [session]
@@ -249,20 +413,24 @@ proc CreateProcessDebugHandler uses ebx edi esi, session, pEvent
     stdcall DbgAddEvent, EVENT_TYPE_START, eax, esi, ebx
 
 .endProc:
-    mov     eax,  DBG_CONTINUE
+    mov     eax, DBG_CONTINUE
     ret
 endp
 
+
 proc ExitThreadDebugHandler uses ebx, session, pEvent
     mov     ebx, [session]
-    
+
+    mov     edx, [pEvent]
+    stdcall ThreadRemove, ebx, [edx + DEBUG_EVENT.dwThreadId]
+
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataLog
     test    eax, eax
     jz      .endProc
-    
+
     mov     edx, [pEvent]
-    mov     [eax + EventDataLog.type], EVENT_LOG_TYPE_EXIT_THERAD
+    mov     [eax + EventDataLog.type], EVENT_LOG_TYPE_EXIT_THREAD
 
     mov     ecx, [edx + DEBUG_EVENT.dwThreadId]
     mov     [eax + EventDataLog.threadId], ecx
@@ -273,30 +441,33 @@ proc ExitThreadDebugHandler uses ebx, session, pEvent
     stdcall DbgAddEvent, EVENT_TYPE_LOG, NULL, eax, ebx
 
 .endProc:
-    mov     eax,  DBG_CONTINUE
+    mov     eax, DBG_CONTINUE
     ret
 endp
 
+
 proc ExitProcessDebugHandler, session, pEvent
+    mov     ecx, [pEvent]
+    mov     edx, [ecx + DEBUG_EVENT.uExitProcess + EXIT_PROCESS_DEBUG_INFO.dwExitCode]
+    mov     ecx, [session]
+    mov     [ecx + DbgSession.exitCode], edx
+    mov     [ecx + DbgSession.hasExitCode], TRUE
+
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataExit
     test    eax, eax
     jz      .endProc
 
-    mov     ecx, [pEvent]
-    mov     edx, [ecx + DEBUG_EVENT.uExitProcess + EXIT_PROCESS_DEBUG_INFO.dwExitCode]
-    mov     [eax + EventDataExit.retCode], edx
-
-    mov     ecx, [session]
-    mov     [ecx + DbgSession.exitCode], edx
-    mov     [ecx + DbgSession.hasExitCode], TRUE
-
-    stdcall DbgAddEvent, EVENT_TYPE_EXIT, NULL, eax, [session] 
+    mov     edx, [session]
+    mov     ecx, [edx + DbgSession.exitCode]
+    mov     [eax + EventDataExit.retCode], ecx
+    stdcall DbgAddEvent, EVENT_TYPE_EXIT, NULL, eax, [session]
 
 .endProc:
     xor     eax, eax
     ret
 endp
+
 
 proc LoadDllDebugHandler uses ebx esi edi, session, pEvent
     local textPtr:DWORD
@@ -322,11 +493,11 @@ proc LoadDllDebugHandler uses ebx esi edi, session, pEvent
     lea     edx, [pathBuf]
     cmp     dword [edx], 0x005C005C        
     jne     .copy
-    cmp     dword [edx + 4], 0x005C003F  
+    cmp     dword [edx + 4], 0x005C003F     
     jne     .copy
-    cmp     dword [edx + 8], 0x004E0055     
+    cmp     dword [edx + 8], 0x004E0055   
     je      .copy
-    add     edx, 8                     
+    add     edx, 8                         
 .copy:
     stdcall StringCopy, edx, TRUE
     mov     [textPtr], eax
@@ -361,6 +532,7 @@ proc LoadDllDebugHandler uses ebx esi edi, session, pEvent
     ret
 endp
 
+
 proc UnloadDllDebugHandler uses ebx, session, pEvent
     mov     ebx, [session]
 
@@ -385,6 +557,7 @@ proc UnloadDllDebugHandler uses ebx, session, pEvent
     ret
 endp
 
+
 proc OutputDebugStringHandler uses ebx esi edi, session, pEvent
     local bytesRead:DWORD
     local textPtr:DWORD
@@ -408,12 +581,12 @@ proc OutputDebugStringHandler uses ebx esi edi, session, pEvent
         [edi + DEBUG_EVENT.uDebugString + OUTPUT_DEBUG_STRING_INFO.lpDebugStringData], ecx, esi, eax
     test    eax, eax
     jnz     @F
-    cmp     [bytesRead], 0           
+    cmp     [bytesRead], 0              ; частичное чтение тоже годится
     je      .endProc
 @@:
     mov     ecx, [bytesRead]
     lea     edx, [buffer]
-    mov     word [edx + ecx], 0  
+    mov     word [edx + ecx], 0         ; терминатор, в буфере запас 2 байта
 
     cmp     word [edi + DEBUG_EVENT.uDebugString + OUTPUT_DEBUG_STRING_INFO.fUnicode], 0
     jne     .unicode
@@ -459,7 +632,7 @@ proc TrimLineEnd uses edi, text
     cld
     repne   scasw
     jnz     .done
-    sub     edi, 2                     
+    sub     edi, 2                   
 .trim:
     cmp     edi, [text]
     jbe     .done
@@ -476,6 +649,7 @@ proc TrimLineEnd uses edi, text
     xor     eax, eax
     ret
 endp
+
 
 proc RipHandler uses ebx, session, pEvent
     mov     ebx, [session]
@@ -494,5 +668,22 @@ proc RipHandler uses ebx, session, pEvent
 
 .done:
     mov     eax, DBG_CONTINUE
+    ret
+endp
+
+
+proc DbgPostError uses ebx, session, status, win32Error
+    invoke  GetProcessHeap
+    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataError
+    test    eax, eax
+    jz      .done
+
+    mov     ecx, [status]
+    mov     [eax + EventDataError.status], ecx
+    mov     ecx, [win32Error]
+    mov     [eax + EventDataError.win32Error], ecx
+
+    stdcall DbgAddEvent, EVENT_TYPE_ERROR, NULL, eax, [session]
+.done:
     ret
 endp

@@ -1,11 +1,15 @@
 format PE GUI 4.0 DLL
 entry DllEntryPoint
 
+
 include 'win32w.inc'
 include 'session.h.asm'
 include 'core.h.asm'
+include 'debug.h.asm'
+
 
 DBG_API_VERSION = 00000001h
+
 
 section '.data' data readable writeable
 
@@ -13,6 +17,7 @@ section '.data' data readable writeable
 
 
 section '.text' code readable executable
+
 
 proc DllEntryPoint hinstDLL, fdwReason, lpvReserved
     cmp     dword [fdwReason], DLL_PROCESS_ATTACH
@@ -27,49 +32,67 @@ proc DllEntryPoint hinstDLL, fdwReason, lpvReserved
 endp
 
 
-proc DbgGetApiVersion 
+proc DbgGetApiVersion
     mov     eax, DBG_API_VERSION
     ret
 endp
+
 
 proc DbgCreate uses ebx esi
     xor     ebx, ebx
     invoke  GetProcessHeap
     xchg    esi, eax
     invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.DbgSession
-    cmp     eax, NULL 
-    je      .exitProc
+    test    eax, eax
+    jz      .exitProc
     mov     ebx, eax
     mov     [ebx + DbgSession.structSize], sizeof.DbgSession
     mov     [ebx + DbgSession.state], DBG_STATE_IDLE
-    invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.EventSlot * DBG_EVENT_QUEUE_CAPACITY 
+
+    invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.EventSlot * DBG_EVENT_QUEUE_CAPACITY
     test    eax, eax
     jz      .exitError
-    
     mov     [ebx + DbgSession.eventSlots], eax
     mov     [ebx + DbgSession.eventCapacity], DBG_EVENT_QUEUE_CAPACITY
+
+    invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.EventSlot
+    test    eax, eax
+    jz      .exitError
+    mov     [ebx + DbgSession.eventLastPoll], eax
 
     invoke  CreateMutexW, NULL, FALSE, NULL
     test    eax, eax
     jz      .exitError
     mov     [ebx + DbgSession.eventMutex], eax
 
-    invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.EventSlot
-    mov     [ebx + DbgSession.eventLastPoll], eax
+    invoke  CreateEventW, NULL, FALSE, FALSE, NULL  
     test    eax, eax
-    jz      .errorProcEvent
+    jz      .exitError
+    mov     [ebx + DbgSession.commandEvent], eax
     jmp     .exitProc
 
-.errorProcEvent:
-    invoke  HeapFree, esi, NULL, [ebx + DbgSession.eventLastPoll]
-    mov     [ebx + DbgSession.eventLastPoll], NULL
 .exitError:
-    invoke  HeapFree, esi, NULL, ebx
-    xor     ebx, ebx 
+    mov     eax, [ebx + DbgSession.eventMutex]
+    test    eax, eax
+    jz      @F
+    invoke  CloseHandle, eax
+@@:
+    cmp     [ebx + DbgSession.eventLastPoll], 0
+    je      @F
+    invoke  HeapFree, esi, 0, [ebx + DbgSession.eventLastPoll]
+@@:
+    cmp     [ebx + DbgSession.eventSlots], 0
+    je      @F
+    invoke  HeapFree, esi, 0, [ebx + DbgSession.eventSlots]
+@@:
+    invoke  HeapFree, esi, 0, ebx
+    xor     ebx, ebx
+
 .exitProc:
-    xchg    ebx, eax
+    mov     eax, ebx
     ret
 endp
+
 
 proc DbgDestroy uses ebx edi, session
     local   procHeap:DWORD
@@ -78,6 +101,20 @@ proc DbgDestroy uses ebx edi, session
     test    ebx, ebx
     jz      .exitProc
 
+    cmp     [ebx + DbgSession.workerThreadHandle], 0
+    je      .noWorker
+    cmp     [ebx + DbgSession.state], DBG_STATE_ACTIVE
+    jne     @F
+    mov     ecx, DBG_CMD_STOP
+    xchg    ecx, [ebx + DbgSession.command]
+    invoke  SetEvent, [ebx + DbgSession.commandEvent]
+@@:
+    invoke  WaitForSingleObject, [ebx + DbgSession.workerThreadHandle], 5000
+    cmp     eax, WAIT_OBJECT_0
+    jne     .exitProc                    
+    invoke  CloseHandle, [ebx + DbgSession.workerThreadHandle]
+    mov     [ebx + DbgSession.workerThreadHandle], 0
+.noWorker:
 
     invoke  WaitForSingleObject, [ebx + DbgSession.eventMutex], INFINITE
     invoke  GetProcessHeap
@@ -89,11 +126,11 @@ proc DbgDestroy uses ebx edi, session
     cmp     [edi + EventSlot.eventData], NULL
     jz      @F
     invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventData]
-@@:  
+@@:
     cmp     [edi + EventSlot.eventText], NULL
     jz      @F
     invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventText]
-@@:   
+@@:
     invoke  HeapFree, [procHeap], NULL, [ebx + DbgSession.eventLastPoll]
 .noLast:
 
@@ -103,42 +140,43 @@ proc DbgDestroy uses ebx edi, session
 .startFree:
     jecxz   .endFree
     push    ecx
-    
+
     mov     eax, [ebx + DbgSession.eventHead]
     push    eax
-    
+
     inc     eax
-    
+
     xor     edx, edx
     mov     ecx, [ebx + DbgSession.eventCapacity]
     div     ecx
     mov     [ebx + DbgSession.eventHead], edx
-    
+
     dec     [ebx + DbgSession.eventCount]
 
     pop     eax
     mov     ecx, sizeof.EventSlot
     mul     ecx
-    
+
     mov     edx, [ebx + DbgSession.eventSlots]
     lea     edi, [edx + eax]
-    
+
     cmp     [edi + EventSlot.eventData], NULL
     jz      @F
     invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventData]
-@@:  
+@@:
     cmp     [edi + EventSlot.eventText], NULL
     jz      @F
     invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventText]
 @@:
     pop     ecx
-    dec     ecx 
+    dec     ecx
     jmp     .startFree
 .endFree:
     invoke  HeapFree, [procHeap], NULL, [ebx + DbgSession.eventSlots]
 .skipFree:
     invoke  ReleaseMutex, [ebx + DbgSession.eventMutex]
     invoke  CloseHandle, [ebx + DbgSession.eventMutex]
+    invoke  CloseHandle, [ebx + DbgSession.commandEvent]
 
     invoke  HeapFree, [procHeap], NULL, ebx
 
@@ -146,16 +184,17 @@ proc DbgDestroy uses ebx edi, session
     ret
 endp
 
+
 proc DbgStart uses ebx edi esi, session, exePath
     local   procHeap:DWORD
 
-    mov     ebx, [session]
     xor     eax, eax
+    mov     ebx, [session]
     test    ebx, ebx
     jz      .exitProc
     cmp     [ebx + DbgSession.state], DBG_STATE_IDLE
-    jnz     .exitProc
-    
+    jne     .exitProc
+
     cld
     mov     ecx, DBG_PATH_MAX_LENGHT
     mov     edi, [exePath]
@@ -164,8 +203,8 @@ proc DbgStart uses ebx edi esi, session, exePath
     repne scasw
     jnz     .exitProc
     mov     edi, DBG_PATH_MAX_LENGHT
-    sub     edi, ecx
-    lea     esi, [edi * 2]  
+    sub     edi, ecx                        
+    lea     esi, [edi * 2]
 
     invoke  GetProcessHeap
     mov     [procHeap], eax
@@ -177,20 +216,36 @@ proc DbgStart uses ebx edi esi, session, exePath
     mov     esi, [exePath]
     mov     edi, eax
     rep movsw
-
     mov     [ebx + DbgSession.exePath], eax
 
-    lea     eax, [ebx + DbgSession.workerThreadId]
+    mov     eax, [ebx + DbgSession.workerThreadHandle]
+    test    eax, eax
+    jz      @F
+    invoke  CloseHandle, eax
+    mov     [ebx + DbgSession.workerThreadHandle], 0
+@@:
+    xor     eax, eax
+    mov     [ebx + DbgSession.exitCode], eax
+    mov     [ebx + DbgSession.hasExitCode], eax
+    mov     [ebx + DbgSession.command], eax
+    mov     [ebx + DbgSession.stopped], eax
+    mov     [ebx + DbgSession.hasPendingEvent], eax
+    mov     [ebx + DbgSession.pauseRequested], eax
+    mov     [ebx + DbgSession.stepPending], eax
+    mov     [ebx + DbgSession.stepThreadId], eax
+    mov     [ebx + DbgSession.threadCount], eax
+    invoke  ResetEvent, [ebx + DbgSession.commandEvent]
+
     mov     [ebx + DbgSession.state], DBG_STATE_ACTIVE
+    lea     eax, [ebx + DbgSession.workerThreadId]
     invoke  CreateThread, NULL, 0, DbgWorkerThread, ebx, 0, eax
     test    eax, eax
     jz      .errorProc
     mov     [ebx + DbgSession.workerThreadHandle], eax
-
     mov     eax, TRUE
     jmp     .exitProc
 
-.errorProc:    
+.errorProc:
     invoke  HeapFree, [procHeap], NULL, [ebx + DbgSession.exePath]
     mov     [ebx + DbgSession.exePath], NULL
     mov     [ebx + DbgSession.state], DBG_STATE_IDLE
@@ -202,40 +257,42 @@ endp
 proc DbgPollEvent uses ebx esi edi, session
     local   procHeap:DWORD
 
-    mov     ebx, [session]
     xor     edi, edi
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .exitProc
     invoke  WaitForSingleObject, [ebx + DbgSession.eventMutex], INFINITE
     cmp     eax, WAIT_OBJECT_0
-    jne     .endProc
+    jne     .exitProc
     cmp     [ebx + DbgSession.eventCount], 0
-    jz      .endProc
+    jz      .release
 
     mov     eax, [ebx + DbgSession.eventHead]
     push    eax
-    
+
     inc     eax
-    
+
     xor     edx, edx
     mov     ecx, [ebx + DbgSession.eventCapacity]
     div     ecx
     mov     [ebx + DbgSession.eventHead], edx
-    
+
     dec     [ebx + DbgSession.eventCount]
 
     pop     eax
     mov     ecx, sizeof.EventSlot
     mul     ecx
-    
+
     mov     edx, [ebx + DbgSession.eventSlots]
     lea     esi, [edx + eax]
 
     invoke  GetProcessHeap
     mov     [procHeap], eax
-    mov     edi, [ebx + DbgSession.eventLastPoll] 
+    mov     edi, [ebx + DbgSession.eventLastPoll]
     cmp     [edi + EventSlot.eventData], NULL
     jz      @F
     invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventData]
-@@:  
+@@:
     cmp     [edi + EventSlot.eventText], NULL
     jz      @F
     invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventText]
@@ -243,11 +300,166 @@ proc DbgPollEvent uses ebx esi edi, session
     mov     ecx, sizeof.EventSlot
     rep     movsb
     sub     edi, sizeof.EventSlot
-.endProc:
+
+.release:
     invoke  ReleaseMutex, [ebx + DbgSession.eventMutex]
-    xchg    eax, edi
+.exitProc:
+    mov     eax, edi
     ret
 endp
+
+proc DbgSendCommand uses ebx, session, cmd
+    mov     ebx, [session]
+    mov     ecx, [cmd]
+    xor     eax, eax
+    lock cmpxchg [ebx + DbgSession.command], ecx
+    jnz     .busy
+    invoke  SetEvent, [ebx + DbgSession.commandEvent]
+    mov     eax, TRUE
+    ret
+.busy:
+    xor     eax, eax
+    ret
+endp
+
+proc DbgResume uses ebx, session
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.stopped], 0
+    je      .done
+    stdcall DbgSendCommand, ebx, DBG_CMD_RESUME
+.done:
+    ret
+endp
+
+proc DbgStep uses ebx, session
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.stopped], 0
+    je      .done
+    stdcall DbgSendCommand, ebx, DBG_CMD_STEP
+.done:
+    ret
+endp
+
+proc DbgPause uses ebx, session
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.state], DBG_STATE_ACTIVE
+    jne     .done
+    cmp     [ebx + DbgSession.stopped], 0
+    jne     .done
+    stdcall DbgSendCommand, ebx, DBG_CMD_PAUSE
+.done:
+    ret
+endp
+
+proc DbgStop uses ebx, session
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.state], DBG_STATE_ACTIVE
+    jne     .done
+    mov     ecx, DBG_CMD_STOP
+    xchg    ecx, [ebx + DbgSession.command]
+    invoke  SetEvent, [ebx + DbgSession.commandEvent]
+    mov     eax, TRUE
+.done:
+    ret
+endp
+
+proc DbgGetRegisters uses ebx esi edi, session, pRegs
+    local   ctx:DBG_CONTEXT
+
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.stopped], 0
+    je      .done
+    mov     edi, [pRegs]
+    test    edi, edi
+    jz      .done
+
+    stdcall ThreadFind, ebx, [ebx + DbgSession.stoppedThreadId]
+    test    eax, eax
+    jz      .fail
+    mov     esi, eax
+
+    mov     [ctx.ContextFlags], DBG_CONTEXT_FULL
+    lea     ecx, [ctx]
+    invoke  GetThreadContext, esi, ecx
+    test    eax, eax
+    jz      .fail
+
+    mov     eax, [ctx.Eax]
+    mov     [edi + DbgRegisters.rEax], eax
+    mov     eax, [ctx.Ecx]
+    mov     [edi + DbgRegisters.rEcx], eax
+    mov     eax, [ctx.Edx]
+    mov     [edi + DbgRegisters.rEdx], eax
+    mov     eax, [ctx.Ebx]
+    mov     [edi + DbgRegisters.rEbx], eax
+    mov     eax, [ctx.Esp]
+    mov     [edi + DbgRegisters.rEsp], eax
+    mov     eax, [ctx.Ebp]
+    mov     [edi + DbgRegisters.rEbp], eax
+    mov     eax, [ctx.Esi]
+    mov     [edi + DbgRegisters.rEsi], eax
+    mov     eax, [ctx.Edi]
+    mov     [edi + DbgRegisters.rEdi], eax
+    mov     eax, [ctx.Eip]
+    mov     [edi + DbgRegisters.rEip], eax
+    mov     eax, [ctx.EFlags]
+    mov     [edi + DbgRegisters.rEflags], eax
+    mov     eax, [ctx.SegCs]
+    mov     [edi + DbgRegisters.rCs], eax
+    mov     eax, [ctx.SegDs]
+    mov     [edi + DbgRegisters.rDs], eax
+    mov     eax, [ctx.SegEs]
+    mov     [edi + DbgRegisters.rEs], eax
+    mov     eax, [ctx.SegFs]
+    mov     [edi + DbgRegisters.rFs], eax
+    mov     eax, [ctx.SegGs]
+    mov     [edi + DbgRegisters.rGs], eax
+    mov     eax, [ctx.SegSs]
+    mov     [edi + DbgRegisters.rSs], eax
+
+    mov     eax, TRUE
+    jmp     .done
+
+.fail:
+    xor     eax, eax
+.done:
+    ret
+endp
+
+proc DbgReadMemory uses ebx, session, readAddress, pBuffer, byteCount
+    local   bytesRead:DWORD
+
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    cmp     [ebx + DbgSession.stopped], 0
+    je      .done
+
+    mov     [bytesRead], 0
+    lea     ecx, [bytesRead]
+    invoke  ReadProcessMemory, [ebx + DbgSession.processHandle], \
+            [readAddress], [pBuffer], [byteCount], ecx
+    mov     eax, [bytesRead]            ; частичное чтение допустимо
+.done:
+    ret
+endp
+
 
 include 'worker.c.asm'
 
@@ -259,11 +471,19 @@ section '.edata' export data readable
         DbgCreate, 'DbgCreate', \
         DbgDestroy, 'DbgDestroy', \
         DbgStart, 'DbgStart', \
-        DbgPollEvent, 'DbgPollEvent'
+        DbgPollEvent, 'DbgPollEvent', \
+        DbgResume, 'DbgResume', \
+        DbgStep, 'DbgStep', \
+        DbgPause, 'DbgPause', \
+        DbgStop, 'DbgStop', \
+        DbgGetRegisters, 'DbgGetRegisters', \
+        DbgReadMemory, 'DbgReadMemory'
+
 
 section '.idata' data import readable writeable
 
 library kernel32, 'kernel32.dll'
 include 'api/KERNEL32.INC'
+
 
 section '.reloc' fixups data readable discardable

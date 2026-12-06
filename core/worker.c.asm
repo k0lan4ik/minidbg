@@ -1,85 +1,133 @@
-include 'debug.h.asm'
 include 'session.c.asm'
+
 
 proc DbgWorkerThread uses ebx esi edi, lpParam
     local startupInfo:STARTUPINFO
     local processInfo:PROCESS_INFORMATION
     local debugEvent:DEBUG_EVENT
-    
+
     mov     ebx, [lpParam]
-    lea     edi, [startupInfo]  
+
+    lea     edi, [startupInfo]
     mov     ecx, sizeof.STARTUPINFO
     xor     eax, eax
     rep     stosb
-
     mov     [startupInfo.cb], sizeof.STARTUPINFO
-    
+
     lea     edi, [processInfo]
     mov     ecx, sizeof.PROCESS_INFORMATION
     xor     eax, eax
     rep     stosb
+    
+    stdcall DbgCheckPe, [ebx + DbgSession.exePath]
+    test    eax, eax
+    jnz     .checkOk
+    stdcall DbgPostError, ebx, EVENT_ERROR_STATUS_START, DBG_ERROR_BAD_EXE_FORMAT
+    jmp     .cleanup
+.checkOk:
 
     lea     esi, [startupInfo]
     lea     edi, [processInfo]
-    invoke CreateProcessW, NULL, [ebx + DbgSession.exePath], NULL, NULL, FALSE, \
-        DEBUG_ONLY_THIS_PROCESS, NULL, NULL, esi, edi
-
+    invoke  CreateProcessW, NULL, [ebx + DbgSession.exePath], NULL, NULL, FALSE, \
+            DEBUG_ONLY_THIS_PROCESS, NULL, NULL, esi, edi
     test    eax, eax
-    jz      .startFailed
-    
+    jnz     .started
+
+    invoke  GetLastError
+    stdcall DbgPostError, ebx, EVENT_ERROR_STATUS_START, eax
+    jmp     .cleanup
+
+.started:
     mov     eax, [processInfo.dwProcessId]
-    mov     [ebx + DbgSession.processId], eax    
-    
+    mov     [ebx + DbgSession.processId], eax
     mov     eax, [processInfo.hProcess]
     mov     [ebx + DbgSession.processHandle], eax
-
     mov     eax, [processInfo.dwThreadId]
     mov     [ebx + DbgSession.mainThreadId], eax
-
     mov     eax, [processInfo.hThread]
     mov     [ebx + DbgSession.mainThreadHandle], eax
+    stdcall ThreadAdd, ebx, [processInfo.dwThreadId], [processInfo.hThread]
 
     lea     edi, [debugEvent]
 .debugLoop:
-    invoke  WaitForDebugEvent, edi, INFINITE
-    test    eax, eax
-    jz      .debugLoop
+    stdcall DbgPollCommand, ebx
 
-    mov     eax, [edi]
+    invoke  WaitForDebugEvent, edi, DBG_POLL_MS
+    test    eax, eax
+    jnz     .gotEvent
+
+    invoke  GetLastError
+    cmp     eax, DBG_ERROR_SEM_TIMEOUT
+    je      .debugLoop
+    stdcall DbgPostError, ebx, EVENT_ERROR_STATUS_WAIT, eax
+    jmp     .cleanup
+
+.gotEvent:
+    mov     eax, [edi]                    
+    cmp     eax, EXCEPTION_DEBUG_EVENT
+    jb      .unknown
+    cmp     eax, RIP_EVENT
+    ja      .unknown
     stdcall dword[.caseTable + eax * 4], ebx, edi
-    test    eax, eax
-    jz      .endLoop
+    jmp     .handled
+.unknown:
+    mov     eax, DBG_EXCEPTION_NOT_HANDLED
+.handled:
+    test    eax, eax                        ; 0 означает: процесс завершён
+    jz      .exited
 
+    cmp     [ebx + DbgSession.hasPendingEvent], 0
+    je      .doContinue
+    mov     [ebx + DbgSession.continueStatus], eax
+    stdcall DbgHandleStop, ebx, edi         ; вернёт статус продолжения
+.doContinue:
     invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], eax
     jmp     .debugLoop
 
-.startFailed:
-    invoke  GetProcessHeap
-    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataError
-    test    eax, eax
-    jz      .endProc
-
-    mov     [eax + EventDataError.status], EVENT_ERROR_STATUS_START
-    push    eax
-    invoke  GetLastError
-    xchg    eax, edx
-    pop     eax
-    mov     [eax + EventDataError.win32Error], edx
-
-    stdcall DbgAddEvent, EVENT_TYPE_ERROR, NULL, eax, ebx 
-    jmp     .endProc
-
-.endLoop:
+.exited:
     invoke  ContinueDebugEvent, [debugEvent.dwProcessId], [debugEvent.dwThreadId], DBG_CONTINUE
+
+.cleanup:
+    mov     eax, [ebx + DbgSession.processHandle]
+    test    eax, eax
+    jz      @F
+    invoke  CloseHandle, eax
+@@:
+    mov     eax, [ebx + DbgSession.mainThreadHandle]
+    test    eax, eax
+    jz      @F
+    invoke  CloseHandle, eax
+@@:
+    xor     eax, eax
+    mov     [ebx + DbgSession.processHandle], eax
+    mov     [ebx + DbgSession.mainThreadHandle], eax
+    mov     [ebx + DbgSession.processId], eax
+    mov     [ebx + DbgSession.mainThreadId], eax
+    mov     [ebx + DbgSession.baseAddress], eax
+    mov     [ebx + DbgSession.stopReason], eax
+    mov     [ebx + DbgSession.stoppedThreadId], eax
+    mov     [ebx + DbgSession.hasPendingEvent], eax
+    mov     [ebx + DbgSession.stopped], eax
+    mov     [ebx + DbgSession.command], eax
+    mov     [ebx + DbgSession.pauseRequested], eax
+    mov     [ebx + DbgSession.stepPending], eax
+    mov     [ebx + DbgSession.stepThreadId], eax
+    mov     [ebx + DbgSession.threadCount], eax
+
+    cmp     [ebx + DbgSession.exePath], 0
+    je      @F
+    invoke  GetProcessHeap
+    invoke  HeapFree, eax, 0, [ebx + DbgSession.exePath]
+    mov     [ebx + DbgSession.exePath], 0
+@@:
     mov     [ebx + DbgSession.state], DBG_STATE_IDLE
-.endProc:
     xor     eax, eax
     ret
 
 .caseTable:
     dd 0
     dd ExeptionDebugHandler
-    dd CreateThreadDebugHandler 
+    dd CreateThreadDebugHandler
     dd CreateProcessDebugHandler
     dd ExitThreadDebugHandler
     dd ExitProcessDebugHandler
@@ -87,5 +135,158 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     dd UnloadDllDebugHandler
     dd OutputDebugStringHandler
     dd RipHandler
+endp
 
+proc DbgCheckPe uses ebx esi, exePath
+    local   header[64]:BYTE
+    local   peInfo[8]:BYTE
+    local   bytesRead:DWORD
+
+    mov     esi, TRUE
+    invoke  CreateFileW, [exePath], GENERIC_READ, FILE_SHARE_READ, NULL, \
+            OPEN_EXISTING, 0, NULL
+    cmp     eax, INVALID_HANDLE_VALUE
+    je      .done
+    mov     ebx, eax
+
+    lea     ecx, [header]
+    lea     edx, [bytesRead]
+    invoke  ReadFile, ebx, ecx, 64, edx, NULL
+    test    eax, eax
+    jz      .close
+    cmp     [bytesRead], 64
+    jne     .close
+    cmp     word [header], 0x5A4D         
+    jne     .close
+
+    mov     eax, dword [header + 0x3C]    
+    invoke  SetFilePointer, ebx, eax, NULL, 0
+    cmp     eax, -1
+    je      .close
+
+    lea     ecx, [peInfo]
+    lea     edx, [bytesRead]
+    invoke  ReadFile, ebx, ecx, 6, edx, NULL
+    test    eax, eax
+    jz      .close
+    cmp     [bytesRead], 6
+    jne     .close
+    cmp     dword [peInfo], 0x00004550    
+    jne     .close
+    cmp     word [peInfo + 4], 0x014C      
+    je      .close
+    xor     esi, esi                       
+
+.close:
+    invoke  CloseHandle, ebx
+.done:
+    mov     eax, esi
+    ret
+endp
+
+proc DbgPollCommand uses ebx, session
+    mov     ebx, [session]
+    xor     eax, eax
+    xchg    eax, [ebx + DbgSession.command]
+    cmp     eax, DBG_CMD_STOP
+    je      .stop
+    cmp     eax, DBG_CMD_PAUSE
+    je      .pause
+    jmp     .done
+
+.pause:
+    mov     [ebx + DbgSession.pauseRequested], TRUE
+    invoke  DebugBreakProcess, [ebx + DbgSession.processHandle]
+    test    eax, eax
+    jnz     .done
+    mov     [ebx + DbgSession.pauseRequested], FALSE
+    jmp     .done
+
+.stop:
+    invoke  TerminateProcess, [ebx + DbgSession.processHandle], 0
+
+.done:
+    xor     eax, eax
+    ret
+endp
+
+proc DbgHandleStop uses ebx esi edi, session, pEvent
+    mov     ebx, [session]
+    mov     edi, [pEvent]
+
+    mov     [ebx + DbgSession.stopped], TRUE
+
+    stdcall DbgGetStopEip, ebx
+    mov     esi, eax
+    test    esi, esi
+    jnz     .haveAddress
+    cmp     dword [edi], EXCEPTION_DEBUG_EVENT
+    jne     .haveAddress
+    mov     esi, [edi + DEBUG_EVENT.uException + \
+                  EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
+.haveAddress:
+    invoke  GetProcessHeap
+    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataPause
+    test    eax, eax
+    jz      .wait
+
+    mov     ecx, [ebx + DbgSession.processId]
+    mov     [eax + EventDataPause.PID], ecx
+    mov     ecx, [ebx + DbgSession.stopReason]
+    mov     [eax + EventDataPause.reasone], ecx
+    mov     [eax + EventDataPause.address], esi
+    stdcall DbgAddEvent, EVENT_TYPE_PAUSE, NULL, eax, ebx
+
+.wait:
+    xor     esi, esi
+    xchg    esi, [ebx + DbgSession.command]
+    test    esi, esi
+    jnz     .gotCommand
+
+    invoke  WaitForSingleObject, [ebx + DbgSession.commandEvent], INFINITE
+    cmp     eax, WAIT_OBJECT_0
+    jne     .stop
+    jmp     .wait
+
+.gotCommand:
+    cmp     esi, DBG_CMD_STOP
+    je      .stop
+    cmp     esi, DBG_CMD_RESUME
+    je      .resume
+    cmp     esi, DBG_CMD_STEP
+    je      .step
+    jmp     .wait                         
+
+.step:
+    stdcall ThreadSetTrap, ebx, [ebx + DbgSession.stoppedThreadId]
+    test    eax, eax
+    jnz     .stepOk
+    invoke  GetLastError
+    stdcall DbgPostError, ebx, EVENT_ERROR_STATUS_CONTEXT, eax
+    jmp     .wait                          
+
+.stepOk:
+    mov     [ebx + DbgSession.stepPending], TRUE
+    mov     eax, [ebx + DbgSession.stoppedThreadId]
+    mov     [ebx + DbgSession.stepThreadId], eax
+
+.resume:
+    mov     [ebx + DbgSession.stopped], FALSE
+    mov     [ebx + DbgSession.hasPendingEvent], FALSE
+    invoke  GetProcessHeap
+    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataResume
+    test    eax, eax
+    jz      .done
+    mov     [eax + EventDataResume.metod], esi    
+    stdcall DbgAddEvent, EVENT_TYPE_RESUME, NULL, eax, ebx
+    jmp     .done
+
+.stop:
+    mov     [ebx + DbgSession.stopped], FALSE
+    mov     [ebx + DbgSession.hasPendingEvent], FALSE
+    invoke  TerminateProcess, [ebx + DbgSession.processHandle], 0
+
+.done:
+    mov     eax, [ebx + DbgSession.continueStatus]
+    ret
 endp

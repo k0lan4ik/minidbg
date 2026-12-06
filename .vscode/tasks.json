@@ -18,6 +18,22 @@
       "problemMatcher": []
     },
     {
+      "label": "FASM: Собрать тесты exe",
+      "type": "shell",
+      "command": "fasm",
+      "args": [
+        "${workspaceFolder}/test/target.asm",
+        "${workspaceFolder}/out/test/target.exe"
+      ],
+      "options": {
+        "env": {
+          "INCLUDE": "D:/prelog/FEditor-v2.0/fasmw/INCLUDE"
+        }
+      },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "FASM: Собрать dll",
       "type": "shell",
       "command": "fasm",
@@ -37,7 +53,8 @@
       "label": "FASM: Собрать проект (exe + dll)",
       "dependsOn": [
         "FASM: Собрать exe",
-        "FASM: Собрать dll"
+        "FASM: Собрать dll",
+        "FASM: Собрать тесты exe"
       ],
       "dependsOrder": "sequence",
       "group": {
