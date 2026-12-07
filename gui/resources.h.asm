@@ -53,3 +53,31 @@ BUTTON_COUNT            = 8
 BUTTON_ENTRY_SIZE       = 20
 
 REG_COUNT               = 16
+
+VIEW_COUNT              = 5
+VIEW_ENTRY_SIZE         = 12
+
+MIN_WINDOW_WIDTH        = 480
+MIN_WINDOW_HEIGHT       = 320
+MIN_LEFT_WIDTH          = 250
+MIN_RIGHT_WIDTH         = 120
+MIN_LOG_HEIGHT          = 40
+MIN_ROW_PERCENT         = 15
+MAX_ROW_PERCENT         = 85
+
+IDM_GOTO_ADDR           = 2301
+IDM_GOTO_DATA           = 2302
+IDM_GOTO_ESP            = 2303
+
+IDD_GOTO                = 201
+IDC_GOTO_EDIT           = 3401
+
+PE_HEADER_READ          = 1024
+
+MEM_VIEW_BYTES          = 2048
+DISASM_VIEW_BYTES       = 1024
+
+IDM_DISASM_EIP          = 2310
+IDM_DISASM_HERE         = 2311
+IDM_STACK_DISASM        = 2312
+IDM_STACK_MEMORY        = 2313

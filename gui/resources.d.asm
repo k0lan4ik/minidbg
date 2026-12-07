@@ -38,6 +38,27 @@ hStackList         dd 0
 hLogList           dd 0
 hStatusBar         dd 0
 
+viewDisasm      dd 1
+viewRegisters   dd 1
+viewMemory      dd 1
+viewStack       dd 1
+viewLog         dd 1
+
+viewTable dd IDM_VIEW_DISASSEMBLY, viewDisasm,    hDisasmList, \
+             IDM_VIEW_REGISTERS,   viewRegisters, hRegistersList, \
+             IDM_VIEW_MEMORY,      viewMemory,    hMemoryList, \
+             IDM_VIEW_STACK,       viewStack,     hStackList, \
+             IDM_VIEW_LOG,         viewLog,       hLogList
+
+aboutTitle      du 'About MiniDbg', 0
+aboutText       du 'MiniDbg', 13, 10, \
+                   'A simple x86 debugger written in FASM.', 13, 10, 13, 10, \
+                   'F2  Toggle breakpoint', 13, 10, \
+                   'F4  Run to cursor', 13, 10, \
+                   'F7  Step', 13, 10, \
+                   'F8  Step over', 13, 10, \
+                   'F9  Continue', 0
+
 errorStartText        du 'Failed to start debugging', 0
 startFormat           du 'Start: start %s. PID %u, main thread %u', 0
 pauseFormat           du 'Pause: %s, PID %u, address 0x%08X', 0
@@ -122,4 +143,54 @@ curAddr           dd 0
 curInsnLen        dd 0
 curIsCall         dd 0
 
+splitRects          dd 12 dup 0
+dragIndex           dd -1
+rightColPref        dd 220
+upperPercent        dd 55
+logHeightPref       dd 110
+layoutListTop       dd 0
+layoutAvailable     dd 0
+layoutStatusHeight  dd 0
+
 zeroData          dd 0, 0, 0, 0
+
+memBase             dd 0
+memInit             dd 0
+gotoResult          dd 0
+curUiState          dd 0
+layoutHdwp          dd 0
+disasmBase          dd 0
+curEip              dd 0
+gotoTarget          dd 0
+
+
+addrOnlyFormat      du '%08X', 0
+invalidAddressText  du 'Invalid address. Enter up to 8 hex digits.', 0
+
+ctxGotoAddr         du 'Go to address...', 9, 'Ctrl+G', 0
+ctxGotoData         du 'Go to .data section', 0
+ctxGotoEsp          du 'Go to ESP', 0
+ctxGotoEip          du 'Go to EIP', 0
+ctxDisasmHere       du 'Disassemble here', 0
+ctxFollowDisasm     du 'Follow in disassembler', 0
+ctxFollowMemory     du 'Follow in memory', 0
+ctxToggleBp         du 'Toggle breakpoint', 9, 'F2', 0
+ctxRunTo            du 'Run to cursor', 9, 'F4', 0
+ctxStepOver         du 'Step over', 9, 'F8', 0
+
+memMenuTable    dd IDM_GOTO_ADDR,   ctxGotoAddr, \
+                   IDM_GOTO_DATA,   ctxGotoData, \
+                   IDM_GOTO_ESP,    ctxGotoEsp, \
+                   IDM_DISASM_HERE, ctxDisasmHere, \
+                   0, 0
+
+codeMenuTable   dd IDM_DEBUG_TOGGLEBP, ctxToggleBp, \
+                   IDM_DEBUG_RUNTO,    ctxRunTo, \
+                   IDM_DEBUG_STEPOVER, ctxStepOver, \
+                   IDM_GOTO_ADDR,      ctxGotoAddr, \
+                   IDM_DISASM_EIP,     ctxGotoEip, \
+                   0, 0
+
+stackMenuTable  dd IDM_STACK_DISASM,  ctxFollowDisasm, \
+                   IDM_STACK_MEMORY,  ctxFollowMemory, \
+                   0, 0

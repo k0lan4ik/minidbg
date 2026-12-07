@@ -35,7 +35,8 @@ section '.data' data readable writeable
     nameDbgRunTo            db 'DbgRunTo', 0
     nameDbgIsBreakpoint     db 'DbgIsBreakpoint', 0
     nameDbgReadMemory       db 'DbgReadMemory', 0
-
+    nameDbgGetBaseAddress   db 'DbgGetBaseAddress', 0
+    
     nameDisStart            db 'DisStart', 0
 
     include 'resources.d.asm'
@@ -66,6 +67,8 @@ section '.data' data readable writeable
     DbgIsBreakpoint     dd ?
     DbgReadMemory       dd ?
     DbgRunTo            dd ?
+    DbgGetBaseAddress       dd ?
+
 
     DisasmStart         dd 0
 
@@ -162,6 +165,11 @@ proc EntryPoint
     jz      .errorFreeLibrary
     mov     [DbgReadMemory], eax
 
+    invoke  GetProcAddress, [coreModule], nameDbgGetBaseAddress
+    test    eax, eax
+    jz      .errorFreeLibrary
+    mov     [DbgGetBaseAddress], eax
+
     invoke  LoadLibraryW, disasmDllName
     mov     [disasmModule], eax
     test    eax, eax
@@ -180,9 +188,9 @@ proc EntryPoint
     jz      .errorProc
 
     invoke  CreateWindowExW, 0, className, windowTitle, \
-            WS_OVERLAPPEDWINDOW + WS_VISIBLE, \
-            CW_USEDEFAULT, CW_USEDEFAULT, 900, 600, \
-            NULL, NULL, [wc.hInstance], NULL
+        WS_OVERLAPPEDWINDOW + WS_VISIBLE + WS_CLIPCHILDREN, \
+        CW_USEDEFAULT, CW_USEDEFAULT, 900, 600, \
+        NULL, NULL, [wc.hInstance], NULL
     test    eax, eax
     jz      .errorProc
     mov     [hMainWnd], eax
@@ -249,11 +257,24 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     je      .create
     cmp     [uMsg], WM_COMMAND
     je      .command
+    cmp     [uMsg], WM_CONTEXTMENU
+    je      .contextMenu
     cmp     [uMsg], WM_SIZE
     je      .size
+    cmp     [uMsg], WM_GETMINMAXINFO
+    je      .minMax
+    cmp     [uMsg], WM_SETCURSOR
+    je      .setCursor
+    cmp     [uMsg], WM_LBUTTONDOWN
+    je      .lbuttonDown
+    cmp     [uMsg], WM_MOUSEMOVE
+    je      .mouseMove
+    cmp     [uMsg], WM_LBUTTONUP
+    je      .lbuttonUp
+    cmp     [uMsg], 0215h               ; WM_CAPTURECHANGED
+    je      .captureChanged
     cmp     [uMsg], WM_DESTROY
     je      .destroy
-
     invoke  DefWindowProcW, [hwnd], [uMsg], [wParam], [lParam]
     jmp     .endProc
 
@@ -263,6 +284,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     jz      .createFailed
 
     stdcall ApplyFonts
+    stdcall UpdateViewMenu, [hwnd]
     stdcall SetDebugState, DBG_UI_IDLE
     xor     eax, eax
     jmp     .endProc
@@ -337,6 +359,31 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     cmp     eax, IDM_FILE_EXIT
     je      .exitMenu
 
+    cmp     eax, IDM_HELP_ABOUT
+    je      .aboutClicked
+
+    cmp     eax, IDM_GOTO_ADDR
+    je      .gotoAddr
+    cmp     eax, IDM_GOTO_DATA
+    je      .gotoData
+    cmp     eax, IDM_GOTO_ESP
+    je      .gotoEsp
+    cmp     eax, IDM_DISASM_EIP
+    je      .disasmEip
+    cmp     eax, IDM_DISASM_HERE
+    je      .disasmHere
+    cmp     eax, IDM_STACK_DISASM
+    je      .stackDisasm
+    cmp     eax, IDM_STACK_MEMORY
+    je      .stackMemory
+
+    lea     ecx, [eax - IDM_VIEW_DISASSEMBLY]
+    cmp     ecx, VIEW_COUNT
+    jb      .viewToggle
+
+    xor     eax, eax
+    jmp     .endProc
+
     xor     eax, eax
     jmp     .endProc
 
@@ -380,6 +427,47 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     xor     eax, eax
     jmp     .endProc
 
+.gotoAddr:
+    invoke  GetFocus
+    xor     ecx, ecx
+    cmp     eax, [hDisasmList]
+    jne     @F
+    mov     ecx, 1
+@@:
+    stdcall GotoAddressDialog, [hwnd], ecx
+    xor     eax, eax
+    jmp     .endProc
+
+.disasmEip:
+    stdcall GotoDisasmEip
+    xor     eax, eax
+    jmp     .endProc
+
+.disasmHere:
+    stdcall FollowListItem, [hMemoryList], 1
+    xor     eax, eax
+    jmp     .endProc
+
+.stackDisasm:
+    stdcall FollowListItem, [hStackList], 1
+    xor     eax, eax
+    jmp     .endProc
+
+.stackMemory:
+    stdcall FollowListItem, [hStackList], 0
+    xor     eax, eax
+    jmp     .endProc
+
+.gotoData:
+    stdcall GotoDataSection
+    xor     eax, eax
+    jmp     .endProc
+
+.gotoEsp:
+    stdcall GotoStack
+    xor     eax, eax
+    jmp     .endProc
+
 .disasmNotify:
     mov     eax, [wParam]
     shr     eax, 16
@@ -390,9 +478,76 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     xor     eax, eax
     jmp     .endProc
 
+.viewToggle:
+    stdcall ToggleView, eax
+    xor     eax, eax
+    jmp     .endProc
+
+.aboutClicked:
+    invoke  MessageBoxW, [hwnd], aboutText, aboutTitle, MB_OK + MB_ICONINFORMATION
+    xor     eax, eax
+    jmp     .endProc
+
 .exitMenu:
     invoke  DestroyWindow, [hwnd]
     xor     eax, eax
+    jmp     .endProc
+
+.minMax:
+    mov     eax, [lParam]
+    mov     dword [eax + 24], MIN_WINDOW_WIDTH     ; MINMAXINFO.ptMinTrackSize
+    mov     dword [eax + 28], MIN_WINDOW_HEIGHT
+    xor     eax, eax
+    jmp     .endProc
+
+.setCursor:
+    stdcall SplitterSetCursor, [hwnd], [wParam]
+    test    eax, eax
+    jnz     .endProc
+    invoke  DefWindowProcW, [hwnd], [uMsg], [wParam], [lParam]
+    jmp     .endProc
+
+.lbuttonDown:
+    movsx   ecx, word [lParam]
+    movsx   edx, word [lParam + 2]
+    stdcall SplitterHitTest, ecx, edx
+    mov     [dragIndex], eax
+    cmp     eax, -1
+    je      @F
+    invoke  SetCapture, [hwnd]
+@@:
+    xor     eax, eax
+    jmp     .endProc
+
+.mouseMove:
+    cmp     [dragIndex], -1
+    je      @F
+    movsx   ecx, word [lParam]
+    movsx   edx, word [lParam + 2]
+    stdcall SplitterDrag, [hwnd], [dragIndex], ecx, edx
+@@:
+    xor     eax, eax
+    jmp     .endProc
+
+.lbuttonUp:
+    cmp     [dragIndex], -1
+    je      @F
+    mov     [dragIndex], -1
+    invoke  ReleaseCapture
+@@:
+    xor     eax, eax
+    jmp     .endProc
+
+.captureChanged:
+    mov     [dragIndex], -1
+    xor     eax, eax
+    jmp     .endProc
+
+.contextMenu:
+    stdcall ShowContextMenu, [hwnd], [wParam], [lParam]
+    test    eax, eax
+    jnz     .endProc
+    invoke  DefWindowProcW, [hwnd], [uMsg], [wParam], [lParam]
     jmp     .endProc
 
 .destroy:

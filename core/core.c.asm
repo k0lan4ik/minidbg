@@ -552,6 +552,15 @@ proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
     ret
 endp
 
+proc DbgGetBaseAddress uses ebx, session
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .done
+    mov     eax, [ebx + DbgSession.baseAddress]
+.done:
+    ret
+endp
 
 proc DbgIsBreakpoint uses ebx, session, address
     xor     eax, eax
@@ -586,7 +595,8 @@ section '.edata' export data readable
         DbgToggleBreakpoint, 'DbgToggleBreakpoint', \
         DbgIsBreakpoint, 'DbgIsBreakpoint', \
         DbgRunTo, 'DbgRunTo', \
-        DbgReadMemory, 'DbgReadMemory'
+        DbgReadMemory, 'DbgReadMemory', \
+        DbgGetBaseAddress, 'DbgGetBaseAddress'
 
 
 section '.idata' data import readable writeable

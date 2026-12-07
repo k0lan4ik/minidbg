@@ -84,20 +84,35 @@ proc ApplyFonts uses ebx
     ret
 endp
 
+proc PlaceWindow, hWnd, x, y, w, h
+    cmp     [layoutHdwp], 0
+    je      .direct
+    invoke  DeferWindowPos, [layoutHdwp], [hWnd], NULL, [x], [y], [w], [h], \
+            SWP_NOZORDER + SWP_NOACTIVATE
+    mov     [layoutHdwp], eax
+    test    eax, eax
+    jnz     .done
+.direct:
+    invoke  MoveWindow, [hWnd], [x], [y], [w], [h], TRUE
+.done:
+    xor     eax, eax
+    ret
+endp
 
 proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
     local rc:RECT
     local statusHeight:DWORD
     local listTop:DWORD
-    local logHeight:DWORD
     local availableHeight:DWORD
     local upperHeight:DWORD
-    local lowerTop:DWORD
     local lowerHeight:DWORD
+    local upperVisible:DWORD
+    local lowerVisible:DWORD
+    local lowerTop:DWORD
     local logTop:DWORD
     local leftWidth:DWORD
-    local rightX:DWORD
-    local logWidth:DWORD
+    local rightWidth:DWORD
+    local rowsEnd:DWORD
 
     cmp     [clientWidth], 0
     je      .done
@@ -116,77 +131,170 @@ proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
     mov     eax, [rc.bottom]
     sub     eax, [rc.top]
     mov     [statusHeight], eax
+    mov     [layoutStatusHeight], eax
+
+    mov     eax, [viewDisasm]
+    or      eax, [viewRegisters]
+    mov     [upperVisible], eax
+    mov     eax, [viewMemory]
+    or      eax, [viewStack]
+    mov     [lowerVisible], eax
 
     mov     [listTop], 46
-    mov     [logHeight], 110
+    mov     [layoutListTop], 46
 
     mov     eax, [clientHeight]
     sub     eax, [statusHeight]
     sub     eax, [listTop]
-    sub     eax, [logHeight]
-    sub     eax, 30
+    sub     eax, 10
+    cmp     [viewLog], 0
+    je      @F
+    sub     eax, [logHeightPref]
+    sub     eax, 10
+@@:
+    mov     ecx, [upperVisible]
+    and     ecx, [lowerVisible]
+    jz      @F
+    sub     eax, 10
+@@:
     cmp     eax, MIN_PANELS_HEIGHT
     jge     @F
     mov     eax, MIN_PANELS_HEIGHT
 @@:
     mov     [availableHeight], eax
+    mov     [layoutAvailable], eax
 
-    imul    eax, 55
+    mov     ecx, [upperVisible]
+    and     ecx, [lowerVisible]
+    jz      .oneRow
+    imul    eax, [upperPercent]
     mov     ecx, 100
     xor     edx, edx
     div     ecx
     mov     [upperHeight], eax
-
     mov     eax, [availableHeight]
     sub     eax, [upperHeight]
     mov     [lowerHeight], eax
+    jmp     .heightsDone
+.oneRow:
+    mov     [upperHeight], eax
+    mov     [lowerHeight], eax
+.heightsDone:
 
     mov     eax, [listTop]
+    mov     [rowsEnd], eax
+    mov     [lowerTop], eax
+    cmp     [upperVisible], 0
+    je      .checkLower
     add     eax, [upperHeight]
+    mov     [rowsEnd], eax
     add     eax, 10
     mov     [lowerTop], eax
-
+.checkLower:
+    cmp     [lowerVisible], 0
+    je      .rowsDone
+    mov     eax, [lowerTop]
     add     eax, [lowerHeight]
+    mov     [rowsEnd], eax
+.rowsDone:
+    mov     eax, [rowsEnd]
     add     eax, 10
     mov     [logTop], eax
 
     mov     eax, [clientWidth]
-    sub     eax, 250
-    cmp     eax, MIN_PANEL_WIDTH
-    jge     @F
-    mov     eax, MIN_PANEL_WIDTH
+    sub     eax, 30
+    mov     edx, eax
+    mov     ebx, eax
+    sub     ebx, MIN_LEFT_WIDTH
+    mov     ecx, [rightColPref]
+    cmp     ecx, ebx
+    jle     @F
+    mov     ecx, ebx
 @@:
-    mov     [leftWidth], eax
-    add     eax, 20
-    mov     [rightX], eax
+    cmp     ecx, MIN_RIGHT_WIDTH
+    jge     @F
+    mov     ecx, MIN_RIGHT_WIDTH
+@@:
+    mov     [rightWidth], ecx
+    sub     edx, ecx
+    mov     [leftWidth], edx
 
+    lea     edi, [splitRects]
+    xor     eax, eax
+    mov     ecx, 12
+    cld
+    rep     stosd
+
+    mov     eax, [viewDisasm]
+    and     eax, [viewRegisters]
+    mov     ecx, [viewMemory]
+    and     ecx, [viewStack]
+    or      eax, ecx
+    jz      .noVertical
+    mov     eax, [leftWidth]
+    add     eax, 10
+    mov     [splitRects], eax
+    add     eax, 10
+    mov     [splitRects + 8], eax
+    mov     eax, [listTop]
+    mov     [splitRects + 4], eax
+    mov     eax, [rowsEnd]
+    mov     [splitRects + 12], eax
+.noVertical:
+
+    mov     eax, [upperVisible]
+    and     eax, [lowerVisible]
+    jz      .noRowSplit
+    mov     dword [splitRects + 16], 10
     mov     eax, [clientWidth]
-    sub     eax, 20
-    cmp     eax, MIN_PANEL_WIDTH
-    jge     @F
-    mov     eax, MIN_PANEL_WIDTH
-@@:
-    mov     [logWidth], eax
+    sub     eax, 10
+    mov     [splitRects + 24], eax
+    mov     eax, [lowerTop]
+    mov     [splitRects + 28], eax
+    sub     eax, 10
+    mov     [splitRects + 20], eax
+.noRowSplit:
+
+    cmp     [viewLog], 0
+    je      .noLogSplit
+    mov     eax, [upperVisible]
+    or      eax, [lowerVisible]
+    jz      .noLogSplit
+    mov     dword [splitRects + 32], 10
+    mov     eax, [clientWidth]
+    sub     eax, 10
+    mov     [splitRects + 40], eax
+    mov     eax, [logTop]
+    mov     [splitRects + 44], eax
+    sub     eax, 10
+    mov     [splitRects + 36], eax
+.noLogSplit:
+
+    invoke  BeginDeferWindowPos, 16
+    mov     [layoutHdwp], eax
 
     xor     esi, esi
 .moveButtons:
     imul    edi, esi, BUTTON_ENTRY_SIZE
-    invoke  MoveWindow, [hButtons + esi * 4], [buttonTable + edi + 8], 10, \
-            [buttonTable + edi + 12], 26, TRUE
+    stdcall PlaceWindow, [hButtons + esi * 4], [buttonTable + edi + 8], 10, \
+            [buttonTable + edi + 12], 26
     inc     esi
     cmp     esi, BUTTON_COUNT
     jb      .moveButtons
 
-    invoke  MoveWindow, [hDisasmList], 10, [listTop], \
-            [leftWidth], [upperHeight], TRUE
-    invoke  MoveWindow, [hRegistersList], [rightX], [listTop], \
-            220, [upperHeight], TRUE
-    invoke  MoveWindow, [hMemoryList], 10, [lowerTop], \
-            [leftWidth], [lowerHeight], TRUE
-    invoke  MoveWindow, [hStackList], [rightX], [lowerTop], \
-            220, [lowerHeight], TRUE
-    invoke  MoveWindow, [hLogList], 10, [logTop], \
-            [logWidth], [logHeight], TRUE
+    stdcall LayoutRow, [hDisasmList], [viewDisasm], [hRegistersList], [viewRegisters], \
+            [listTop], [upperHeight], [leftWidth], [rightWidth]
+    stdcall LayoutRow, [hMemoryList], [viewMemory], [hStackList], [viewStack], \
+            [lowerTop], [lowerHeight], [leftWidth], [rightWidth]
+
+    mov     eax, [clientWidth]
+    sub     eax, 20
+    stdcall PlaceWindow, [hLogList], 10, [logTop], eax, [logHeightPref]
+
+    cmp     [layoutHdwp], 0
+    je      .done
+    invoke  EndDeferWindowPos, [layoutHdwp]
+    mov     [layoutHdwp], 0
 
 .done:
     xor     eax, eax
@@ -194,7 +302,245 @@ proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
 endp
 
 
+proc LayoutRow uses ebx, hLeft, leftVis, hRight, rightVis, y, height, leftWidth, rightWidth
+    mov     ebx, [leftWidth]
+    add     ebx, [rightWidth]
+    add     ebx, 10
+
+    cmp     [leftVis], 0
+    je      .rightOnly
+    cmp     [rightVis], 0
+    je      .leftOnly
+
+    stdcall PlaceWindow, [hLeft], 10, [y], [leftWidth], [height]
+    mov     eax, [leftWidth]
+    add     eax, 20
+    stdcall PlaceWindow, [hRight], eax, [y], [rightWidth], [height]
+    jmp     .done
+
+.leftOnly:
+    stdcall PlaceWindow, [hLeft], 10, [y], ebx, [height]
+    jmp     .done
+
+.rightOnly:
+    cmp     [rightVis], 0
+    je      .done
+    stdcall PlaceWindow, [hRight], 10, [y], ebx, [height]
+
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc SplitterHitTest, x, y
+    xor     ecx, ecx
+.loop:
+    mov     edx, ecx
+    shl     edx, 4
+    mov     eax, [x]
+    cmp     eax, [splitRects + edx]
+    jl      .next
+    cmp     eax, [splitRects + edx + 8]
+    jge     .next
+    mov     eax, [y]
+    cmp     eax, [splitRects + edx + 4]
+    jl      .next
+    cmp     eax, [splitRects + edx + 12]
+    jge     .next
+    mov     eax, ecx
+    ret
+.next:
+    inc     ecx
+    cmp     ecx, 3
+    jb      .loop
+    mov     eax, -1
+    ret
+endp
+
+
+proc SplitterSetCursor, hwnd, wParam
+    local pt:POINT
+
+    mov     eax, [wParam]
+    cmp     eax, [hwnd]
+    jne     .no
+
+    lea     eax, [pt]
+    invoke  GetCursorPos, eax
+    lea     eax, [pt]
+    invoke  ScreenToClient, [hwnd], eax
+
+    mov     eax, [dragIndex]
+    cmp     eax, -1
+    jne     .haveIndex
+    stdcall SplitterHitTest, [pt.x], [pt.y]
+    cmp     eax, -1
+    je      .no
+
+.haveIndex:
+    mov     ecx, 32645                  ; IDC_SIZENS
+    test    eax, eax
+    jnz     @F
+    mov     ecx, 32644                  ; IDC_SIZEWE
+@@:
+    invoke  LoadCursorW, NULL, ecx
+    invoke  SetCursor, eax
+    mov     eax, TRUE
+    ret
+
+.no:
+    xor     eax, eax
+    ret
+endp
+
+
+proc SplitterDrag uses ebx esi edi, hwnd, index, mouseX, mouseY
+    local rc:RECT
+
+    lea     eax, [rc]
+    invoke  GetClientRect, [hwnd], eax
+
+    mov     eax, [index]
+    test    eax, eax
+    jz      .vertical
+    cmp     eax, 1
+    je      .rows
+
+    mov     eax, [rc.bottom]
+    sub     eax, [layoutStatusHeight]
+    sub     eax, 10
+    sub     eax, [mouseY]
+    sub     eax, 5
+    cmp     eax, MIN_LOG_HEIGHT
+    jge     @F
+    mov     eax, MIN_LOG_HEIGHT
+@@:
+    mov     ecx, [rc.bottom]
+    sub     ecx, [layoutStatusHeight]
+    sub     ecx, [layoutListTop]
+    sub     ecx, 30 + MIN_PANELS_HEIGHT
+    cmp     eax, ecx
+    jle     @F
+    mov     eax, ecx
+@@:
+    mov     [logHeightPref], eax
+    jmp     .apply
+
+.rows:
+    mov     eax, [mouseY]
+    sub     eax, 5
+    sub     eax, [layoutListTop]
+    jns     @F
+    xor     eax, eax
+@@:
+    imul    eax, 100
+    mov     ecx, [layoutAvailable]
+    test    ecx, ecx
+    jz      .apply
+    xor     edx, edx
+    div     ecx
+    cmp     eax, MIN_ROW_PERCENT
+    jge     @F
+    mov     eax, MIN_ROW_PERCENT
+@@:
+    cmp     eax, MAX_ROW_PERCENT
+    jle     @F
+    mov     eax, MAX_ROW_PERCENT
+@@:
+    mov     [upperPercent], eax
+    jmp     .apply
+
+.vertical:
+    mov     eax, [rc.right]
+    sub     eax, 15
+    sub     eax, [mouseX]
+    cmp     eax, MIN_RIGHT_WIDTH
+    jge     @F
+    mov     eax, MIN_RIGHT_WIDTH
+@@:
+    mov     ecx, [rc.right]
+    sub     ecx, 30 + MIN_LEFT_WIDTH
+    cmp     eax, ecx
+    jle     @F
+    mov     eax, ecx
+@@:
+    mov     [rightColPref], eax
+
+.apply:
+    stdcall LayoutControls, [hwnd], [rc.right], [rc.bottom]
+    xor     eax, eax
+    ret
+endp
+
+proc ToggleView uses ebx esi edi, menuId
+    local rc:RECT
+
+    xor     esi, esi
+.find:
+    imul    edi, esi, VIEW_ENTRY_SIZE
+    mov     eax, [menuId]
+    cmp     [viewTable + edi], eax
+    je      .found
+    inc     esi
+    cmp     esi, VIEW_COUNT
+    jb      .find
+    jmp     .done
+
+.found:
+    mov     ebx, [viewTable + edi + 4]
+    mov     eax, [ebx]
+    xor     eax, 1
+    mov     [ebx], eax
+
+    mov     ecx, SW_HIDE
+    test    eax, eax
+    jz      @F
+    mov     ecx, SW_SHOW
+@@:
+    mov     edx, [viewTable + edi + 8]
+    invoke  ShowWindow, [edx], ecx
+
+    stdcall UpdateViewMenu, [hMainWnd]
+
+    lea     eax, [rc]
+    invoke  GetClientRect, [hMainWnd], eax
+    stdcall LayoutControls, [hMainWnd], [rc.right], [rc.bottom]
+
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc UpdateViewMenu uses ebx esi edi, hwnd
+    invoke  GetMenu, [hwnd]
+    mov     ebx, eax
+    test    ebx, ebx
+    jz      .done
+
+    xor     esi, esi
+.loop:
+    imul    edi, esi, VIEW_ENTRY_SIZE
+    mov     edx, [viewTable + edi + 4]
+    mov     ecx, MF_UNCHECKED
+    cmp     dword [edx], 0
+    je      @F
+    mov     ecx, MF_CHECKED
+@@:
+    invoke  CheckMenuItem, ebx, [viewTable + edi], ecx
+    inc     esi
+    cmp     esi, VIEW_COUNT
+    jb      .loop
+
+.done:
+    xor     eax, eax
+    ret
+endp
+
 proc SetDebugState uses ebx esi edi, uiState
+    mov     eax, [uiState]
+    mov     [curUiState], eax
     mov     ecx, [uiState]
     mov     ebx, 1
     shl     ebx, cl
@@ -328,6 +674,7 @@ proc LogEvent uses ebx esi edi, slot
     jmp     .done
 
 .start:
+    mov     [memInit], 0
     mov     [uiState], DBG_UI_RUNNING
     cinvoke wsprintfW, edi, startFormat, ecx, \
             [ebx + EventDataStart.PID], [ebx + EventDataStart.iDmain]
@@ -436,7 +783,7 @@ proc LogEvent uses ebx esi edi, slot
 @@:
     cmp     [refresh], 1
     jne     @F
-    stdcall RefreshPanels
+    stdcall RefreshPanels, 1
 @@:
     cmp     [refresh], 2
     jne     @F
@@ -457,11 +804,11 @@ proc ClearPanels
 endp
 
 
-proc RefreshPanels uses ebx esi edi
+proc RefreshPanels uses ebx esi edi, resetView
     local regs:DbgRegisters
     local flagText[12]:WORD
     local line[48]:WORD
-    local buf[160]:BYTE                 ; 128 bytes of data plus zero padding for the disassembler
+    local buf[160]:BYTE
 
     lea     edi, [regs]
     invoke  DbgGetRegisters, [dbgSession], edi
@@ -491,26 +838,97 @@ proc RefreshPanels uses ebx esi edi
     lea     esi, [buf]
     invoke  DbgReadMemory, [dbgSession], [edi + DbgRegisters.rEsp], esi, 128
     mov     ebx, eax
-    stdcall FillDump, [hMemoryList], [edi + DbgRegisters.rEsp], esi, ebx, 16, 1
     stdcall FillStack, [hStackList], [edi + DbgRegisters.rEsp], esi, ebx
 
-    push    edi
+    cmp     [memInit], 0
+    jne     .memReady
+    stdcall GetDataSectionOrBase
+    test    eax, eax
+    jnz     @F
+    mov     eax, [edi + DbgRegisters.rEsp]
+@@:
+    mov     [memBase], eax
+    mov     [memInit], 1
+.memReady:
+    stdcall RefreshMemory
+
+    mov     eax, [edi + DbgRegisters.rEip]
+    mov     [curEip], eax
+    stdcall AnalyzeCurrent, eax
+    cmp     [resetView], 0
+    je      @F
+    mov     eax, [curEip]
+    mov     [disasmBase], eax
+@@:
+    stdcall RefreshDisasm
+
+.done:
+    xor     eax, eax
+    ret
+endp
+
+proc RefreshDisasm uses ebx esi edi
+    local buf[DISASM_VIEW_BYTES + 32]:BYTE
+
     lea     edi, [buf]
-    mov     ecx, 40
+    mov     ecx, (DISASM_VIEW_BYTES + 32) / 4
     xor     eax, eax
     cld
     rep     stosd
-    pop     edi
 
     lea     esi, [buf]
-    invoke  DbgReadMemory, [dbgSession], [edi + DbgRegisters.rEip], esi, 128
+    invoke  DbgReadMemory, [dbgSession], [disasmBase], esi, DISASM_VIEW_BYTES
     mov     ebx, eax
     cmp     [DisasmStart], 0
-    je      .rawCode
-    stdcall FillCode, [hDisasmList], [edi + DbgRegisters.rEip], esi, ebx
+    je      .raw
+    stdcall FillCode, [hDisasmList], [disasmBase], esi, ebx
     jmp     .done
-.rawCode:
-    stdcall FillDump, [hDisasmList], [edi + DbgRegisters.rEip], esi, ebx, 8, 0
+.raw:
+    stdcall FillDump, [hDisasmList], [disasmBase], esi, ebx, 8, 0
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc AnalyzeCurrent uses ebx esi edi, eip
+    local buf[48]:BYTE
+    local text[64]:WORD
+
+    mov     [curIsCall], 0
+    mov     [curInsnLen], 0
+    mov     eax, [eip]
+    mov     [curAddr], eax
+    cmp     [DisasmStart], 0
+    je      .done
+
+    lea     edi, [buf]
+    mov     ecx, 12
+    xor     eax, eax
+    cld
+    rep     stosd
+    lea     edi, [text]
+    mov     ecx, 32
+    xor     eax, eax
+    rep     stosd
+
+    lea     esi, [buf]
+    invoke  DbgReadMemory, [dbgSession], [eip], esi, 32
+    test    eax, eax
+    jz      .done
+
+    lea     edx, [text]
+    stdcall [DisasmStart], esi, 32, edx
+    cld
+    mov     word [text + 126], 0
+    test    eax, eax
+    jz      .done
+    cmp     eax, 15
+    ja      .done
+    mov     [curInsnLen], eax
+    lea     eax, [text]
+    stdcall IsCallText, eax
+    mov     [curIsCall], eax
 
 .done:
     xor     eax, eax
@@ -518,11 +936,68 @@ proc RefreshPanels uses ebx esi edi
 endp
 
 
+proc DisasmGoto, address
+    mov     eax, [address]
+    mov     [disasmBase], eax
+    cmp     [curUiState], DBG_UI_PAUSED
+    jne     .done
+    stdcall RefreshDisasm
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc MemoryGoto, address
+    mov     eax, [address]
+    mov     [memBase], eax
+    mov     [memInit], 1
+    cmp     [curUiState], DBG_UI_PAUSED
+    jne     .done
+    stdcall RefreshMemory
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc GotoDisasmEip
+    mov     eax, [curEip]
+    test    eax, eax
+    jz      .done
+    stdcall DisasmGoto, eax
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc FollowListItem, hList, toDisasm
+    stdcall GetListItemData, [hList]
+    test    eax, eax
+    jz      .done
+    cmp     [toDisasm], 0
+    je      .memory
+    stdcall DisasmGoto, eax
+    jmp     .done
+.memory:
+    stdcall MemoryGoto, eax
+.done:
+    xor     eax, eax
+    ret
+endp
+
 proc GetSelectedCodeAddress
-    invoke  SendMessageW, [hDisasmList], LB_GETCURSEL, 0, 0
+    stdcall GetListItemData, [hDisasmList]
+    ret
+endp
+
+
+proc GetListItemData, hList
+    invoke  SendMessageW, [hList], LB_GETCURSEL, 0, 0
     cmp     eax, -1
     je      .none
-    invoke  SendMessageW, [hDisasmList], LB_GETITEMDATA, eax, 0
+    invoke  SendMessageW, [hList], LB_GETITEMDATA, eax, 0
     cmp     eax, -1
     je      .none
     ret
@@ -539,7 +1014,7 @@ proc ToggleBreakpointAtSelection
     invoke  DbgToggleBreakpoint, [dbgSession], eax
     test    eax, eax
     jz      .done
-    stdcall RefreshPanels
+    stdcall RefreshPanels, 0
 .done:
     xor     eax, eax
     ret
@@ -602,9 +1077,6 @@ proc FillCode uses ebx esi edi, hList, baseAddr, pBuf, total
 
     invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
     mov     [rowOffset], 0
-    mov     [curIsCall], 0
-    mov     [curInsnLen], 0
-    mov     [curAddr], 0
 
 .next:
     mov     eax, [total]
@@ -648,23 +1120,15 @@ proc FillCode uses ebx esi edi, hList, baseAddr, pBuf, total
     ja      .done
     mov     [insnLen], eax
 
-    cmp     [rowOffset], 0
-    jne     @F
-    mov     eax, [baseAddr]
-    mov     [curAddr], eax
-    mov     eax, [insnLen]
-    mov     [curInsnLen], eax
-    lea     eax, [text]
-    stdcall IsCallText, eax
-    mov     [curIsCall], eax
-@@:
     mov     ecx, [baseAddr]
     add     ecx, [rowOffset]
     invoke  DbgIsBreakpoint, [dbgSession], ecx
     mov     [isBp], eax
 
-    xor     edx, edx
-    cmp     [rowOffset], 0
+        xor     edx, edx
+    mov     ecx, [baseAddr]
+    add     ecx, [rowOffset]
+    cmp     ecx, [curEip]
     jne     @F
     mov     edx, 2
 @@:
@@ -673,7 +1137,7 @@ proc FillCode uses ebx esi edi, hList, baseAddr, pBuf, total
     inc     edx
 @@:
     mov     edx, [codeFormatTable + edx * 4]
-
+    
     mov     ecx, [baseAddr]
     add     ecx, [rowOffset]
     lea     edi, [line]
@@ -847,6 +1311,9 @@ proc FillDump uses ebx esi edi, hList, baseAddr, pBuf, total, rowLen, withAscii
 .terminate:
     mov     word [edi], 0
     invoke  SendMessageW, [hList], LB_ADDSTRING, 0, esi
+    mov     edx, [baseAddr]
+    add     edx, [rowOffset]
+    invoke  SendMessageW, [hList], LB_SETITEMDATA, eax, edx
     add     [rowOffset], ebx
     jmp     .row
 
@@ -858,6 +1325,7 @@ endp
 
 proc FillStack uses ebx esi edi, hList, baseAddr, pBuf, total
     local line[40]:WORD
+    local value:DWORD
 
     invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
     mov     ebx, [total]
@@ -868,14 +1336,334 @@ proc FillStack uses ebx esi edi, hList, baseAddr, pBuf, total
     jae     .done
     mov     eax, [pBuf]
     mov     eax, [eax + edi * 4]
+    mov     [value], eax
     mov     ecx, [baseAddr]
     lea     ecx, [ecx + edi * 4]
     lea     esi, [line]
     cinvoke wsprintfW, esi, stackFormat, ecx, eax
     invoke  SendMessageW, [hList], LB_ADDSTRING, 0, esi
+    invoke  SendMessageW, [hList], LB_SETITEMDATA, eax, [value]
     inc     edi
     jmp     .next
 .done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc RefreshMemory uses ebx esi
+    local memBuf[MEM_VIEW_BYTES]:BYTE
+
+    lea     esi, [memBuf]
+    invoke  DbgReadMemory, [dbgSession], [memBase], esi, MEM_VIEW_BYTES
+    mov     ebx, eax
+    stdcall FillDump, [hMemoryList], [memBase], esi, ebx, 16, 1
+    xor     eax, eax
+    ret
+endp
+
+
+proc FindDataSection uses ebx esi edi
+    local hdr[PE_HEADER_READ]:BYTE
+
+    invoke  DbgGetBaseAddress, [dbgSession]
+    test    eax, eax
+    jz      .none
+    mov     ebx, eax
+
+    lea     esi, [hdr]
+    invoke  DbgReadMemory, [dbgSession], ebx, esi, PE_HEADER_READ
+    cmp     eax, 64
+    jb      .none
+
+    mov     edi, [esi + 3Ch]            ; e_lfanew
+    cmp     edi, PE_HEADER_READ - 24
+    ja      .none
+    cmp     dword [esi + edi], 00004550h
+    jne     .none
+
+    movzx   ecx, word [esi + edi + 6]   ; NumberOfSections
+    movzx   eax, word [esi + edi + 14h] ; SizeOfOptionalHeader
+    lea     edi, [edi + eax + 24]       ; offset of the section table
+
+.loop:
+    test    ecx, ecx
+    jz      .none
+    cmp     edi, PE_HEADER_READ - 40
+    ja      .none
+    cmp     dword [esi + edi], 7461642Eh        ; '.dat'
+    jne     .next
+    cmp     dword [esi + edi + 4], 00000061h    ; 'a',0,0,0
+    jne     .next
+    mov     eax, [esi + edi + 12]               ; VirtualAddress
+    add     eax, ebx
+    ret
+.next:
+    add     edi, 40
+    dec     ecx
+    jmp     .loop
+
+.none:
+    xor     eax, eax
+    ret
+endp
+
+
+proc GetDataSectionOrBase
+    stdcall FindDataSection
+    test    eax, eax
+    jnz     .done
+    invoke  DbgGetBaseAddress, [dbgSession]
+.done:
+    ret
+endp
+
+
+proc GotoDataSection
+    cmp     [curUiState], DBG_UI_PAUSED
+    jne     .done
+    stdcall GetDataSectionOrBase
+    test    eax, eax
+    jz      .done
+    mov     [memBase], eax
+    mov     [memInit], 1
+    stdcall RefreshMemory
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc GotoStack
+    local regs:DbgRegisters
+
+    cmp     [curUiState], DBG_UI_PAUSED
+    jne     .done
+    lea     eax, [regs]
+    invoke  DbgGetRegisters, [dbgSession], eax
+    test    eax, eax
+    jz      .done
+    mov     eax, [regs.rEsp]
+    mov     [memBase], eax
+    mov     [memInit], 1
+    stdcall RefreshMemory
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc GotoAddressDialog, hwnd, target
+    mov     eax, [target]
+    mov     [gotoTarget], eax
+    invoke  DialogBoxParamW, [wc.hInstance], IDD_GOTO, [hwnd], GotoDlgProc, 0
+    cmp     eax, 1
+    jne     .done
+    cmp     [gotoTarget], 0
+    jne     .disasm
+    stdcall MemoryGoto, [gotoResult]
+    jmp     .done
+.disasm:
+    stdcall DisasmGoto, [gotoResult]
+.done:
+    xor     eax, eax
+    ret
+endp
+
+
+proc GotoDlgProc uses ebx, hwnd, uMsg, wParam, lParam
+    local buf[40]:WORD
+    local value:DWORD
+
+    cmp     [uMsg], WM_INITDIALOG
+    je      .init
+    cmp     [uMsg], WM_COMMAND
+    je      .command
+    xor     eax, eax
+    jmp     .done
+
+.init:
+    mov     eax, [memBase]
+    cmp     [gotoTarget], 0
+    je      @F
+    mov     eax, [disasmBase]
+@@:
+    lea     ebx, [buf]
+    cinvoke wsprintfW, ebx, addrOnlyFormat, eax
+    invoke  SetDlgItemTextW, [hwnd], IDC_GOTO_EDIT, ebx
+    invoke  SendDlgItemMessageW, [hwnd], IDC_GOTO_EDIT, EM_SETSEL, 0, -1
+    mov     eax, TRUE
+    jmp     .done
+
+.command:
+    mov     eax, [wParam]
+    and     eax, 0FFFFh
+    cmp     eax, IDOK
+    je      .ok
+    cmp     eax, IDCANCEL
+    je      .cancel
+    xor     eax, eax
+    jmp     .done
+
+.ok:
+    lea     ebx, [buf]
+    invoke  GetDlgItemTextW, [hwnd], IDC_GOTO_EDIT, ebx, 40
+    lea     ecx, [value]
+    stdcall ParseHex, ebx, ecx
+    test    eax, eax
+    jnz     .valid
+    invoke  MessageBoxW, [hwnd], invalidAddressText, windowTitle, \
+            MB_OK + MB_ICONWARNING
+    mov     eax, TRUE
+    jmp     .done
+
+.valid:
+    mov     eax, [value]
+    mov     [gotoResult], eax
+    invoke  EndDialog, [hwnd], 1
+    mov     eax, TRUE
+    jmp     .done
+
+.cancel:
+    invoke  EndDialog, [hwnd], 0
+    mov     eax, TRUE
+
+.done:
+    ret
+endp
+
+
+proc ParseHex uses ebx esi, pText, pValue
+    mov     esi, [pText]
+.skipSpaces:
+    movzx   eax, word [esi]
+    cmp     eax, ' '
+    jne     @F
+    add     esi, 2
+    jmp     .skipSpaces
+@@:
+    cmp     eax, '0'
+    jne     .digits
+    movzx   edx, word [esi + 2]
+    or      edx, 20h
+    cmp     edx, 'x'
+    jne     .digits
+    add     esi, 4
+
+.digits:
+    xor     ebx, ebx
+    xor     ecx, ecx
+.loop:
+    movzx   eax, word [esi]
+    test    eax, eax
+    jz      .end
+    cmp     eax, '0'
+    jb      .bad
+    cmp     eax, '9'
+    jbe     .num
+    or      eax, 20h
+    cmp     eax, 'a'
+    jb      .bad
+    cmp     eax, 'f'
+    ja      .bad
+    sub     eax, 'a' - 10
+    jmp     .acc
+.num:
+    sub     eax, '0'
+.acc:
+    inc     ecx
+    cmp     ecx, 8
+    ja      .bad
+    shl     ebx, 4
+    or      ebx, eax
+    add     esi, 2
+    jmp     .loop
+
+.end:
+    test    ecx, ecx
+    jz      .bad
+    mov     eax, [pValue]
+    mov     [eax], ebx
+    mov     eax, TRUE
+    ret
+
+.bad:
+    xor     eax, eax
+    ret
+endp
+
+
+proc ShowContextMenu uses ebx esi edi, hwnd, hCtl, lParam
+    local pt:POINT
+    local ptc:POINT
+
+    mov     eax, [hCtl]
+    mov     esi, memMenuTable
+    cmp     eax, [hMemoryList]
+    je      .have
+    mov     esi, codeMenuTable
+    cmp     eax, [hDisasmList]
+    je      .have
+    mov     esi, stackMenuTable
+    cmp     eax, [hStackList]
+    je      .have
+    xor     eax, eax
+    ret
+
+.have:
+    mov     eax, [lParam]
+    cmp     eax, -1
+    jne     .coords
+    lea     eax, [pt]
+    invoke  GetCursorPos, eax
+    jmp     .gotPoint
+.coords:
+    movsx   ecx, ax
+    mov     [pt.x], ecx
+    sar     eax, 16
+    mov     [pt.y], eax
+
+.gotPoint:
+    mov     eax, [pt.x]
+    mov     [ptc.x], eax
+    mov     eax, [pt.y]
+    mov     [ptc.y], eax
+    lea     eax, [ptc]
+    invoke  ScreenToClient, [hCtl], eax
+    mov     eax, [ptc.y]
+    shl     eax, 16
+    mov     ecx, [ptc.x]
+    and     ecx, 0FFFFh
+    or      eax, ecx
+    invoke  SendMessageW, [hCtl], 01A9h, 0, eax       ; LB_ITEMFROMPOINT
+    test    eax, 0FFFF0000h
+    jnz     .deselect
+    invoke  SendMessageW, [hCtl], LB_SETCURSEL, eax, 0
+    jmp     .focus
+.deselect:
+    invoke  SendMessageW, [hCtl], LB_SETCURSEL, -1, 0
+.focus:
+    invoke  SetFocus, [hCtl]
+
+    invoke  CreatePopupMenu
+    test    eax, eax
+    jz      .fail
+    mov     ebx, eax
+.addLoop:
+    mov     eax, [esi]
+    test    eax, eax
+    jz      .show
+    invoke  AppendMenuW, ebx, MF_STRING, eax, [esi + 4]
+    add     esi, 8
+    jmp     .addLoop
+
+.show:
+    invoke  TrackPopupMenu, ebx, TPM_RIGHTBUTTON, [pt.x], [pt.y], 0, [hwnd], NULL
+    invoke  DestroyMenu, ebx
+    mov     eax, TRUE
+    ret
+
+.fail:
     xor     eax, eax
     ret
 endp
