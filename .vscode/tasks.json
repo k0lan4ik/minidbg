@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "FASM: Собрать exe",
+      "label": "FASM: Build GUI exe",
       "type": "shell",
       "command": "fasm",
       "args": [
@@ -18,12 +18,12 @@
       "problemMatcher": []
     },
     {
-      "label": "FASM: Собрать тесты exe",
+      "label": "FASM: Build tests exe",
       "type": "shell",
       "command": "fasm",
       "args": [
-        "${workspaceFolder}/test/target.asm",
-        "${workspaceFolder}/out/test/target.exe"
+        "${workspaceFolder}/test/demo.asm",
+        "${workspaceFolder}/out/test/demo.exe"
       ],
       "options": {
         "env": {
@@ -34,7 +34,7 @@
       "problemMatcher": []
     },
     {
-      "label": "FASM: Собрать dll",
+      "label": "FASM: Build CORE dll",
       "type": "shell",
       "command": "fasm",
       "args": [
@@ -50,11 +50,11 @@
       "problemMatcher": []
     },
     {
-      "label": "FASM: Собрать проект (exe + dll)",
+      "label": "FASM: Build Project (GUI + CORE + tests)",
       "dependsOn": [
-        "FASM: Собрать exe",
-        "FASM: Собрать dll",
-        "FASM: Собрать тесты exe"
+        "FASM: Build GUI exe",
+        "FASM: Build CORE dll",
+        "FASM: Build tests exe"
       ],
       "dependsOrder": "sequence",
       "group": {

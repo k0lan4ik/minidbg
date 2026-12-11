@@ -367,7 +367,7 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     je      .stepStop
     mov     [ebx + DbgSession.stepSilent], 0
     stdcall ThreadClearTrap, ebx, [edi + DEBUG_EVENT.dwThreadId]
-    jmp     .done
+    jmp     .endProc
 
 .stepStop:
     mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_STEP
@@ -376,13 +376,13 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
 .stopHere:
     mov     [ebx + DbgSession.stoppedThreadId], eax
     mov     [ebx + DbgSession.hasPendingEvent], TRUE
-    jmp     .done
+    jmp     .endProc
 
 .log:
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataLog
     test    eax, eax
-    jz      .done
+    jz      .endProc
 
     mov     [eax + EventDataLog.type], EVENT_LOG_TYPE_EXCEPTION
     mov     edx, [edi + DEBUG_EVENT.dwThreadId]
@@ -396,7 +396,7 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
 
     stdcall DbgAddEvent, EVENT_TYPE_LOG, NULL, eax, ebx
 
-.done:
+.endProc:
     mov     eax, esi
     ret
 endp
@@ -670,26 +670,26 @@ endp
 proc TrimLineEnd uses edi, text
     mov     edi, [text]
     test    edi, edi
-    jz      .done
+    jz      .endProc
     xor     eax, eax
     mov     ecx, 0x1000
     cld
     repne   scasw
-    jnz     .done
+    jnz     .endProc
     sub     edi, 2
 .trim:
     cmp     edi, [text]
-    jbe     .done
+    jbe     .endProc
     movzx   eax, word [edi - 2]
     cmp     eax, 0Ah
     je      @F
     cmp     eax, 0Dh
-    jne     .done
+    jne     .endProc
 @@:
     sub     edi, 2
     mov     word [edi], 0
     jmp     .trim
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -701,7 +701,7 @@ proc RipHandler uses ebx, session, pEvent
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataError
     test    eax, eax
-    jz      .done
+    jz      .endProc
 
     mov     [eax + EventDataError.status], EVENT_ERROR_STATUS_RIP
     mov     edx, [pEvent]
@@ -710,7 +710,7 @@ proc RipHandler uses ebx, session, pEvent
 
     stdcall DbgAddEvent, EVENT_TYPE_ERROR, NULL, eax, ebx
 
-.done:
+.endProc:
     mov     eax, DBG_CONTINUE
     ret
 endp
@@ -720,7 +720,7 @@ proc DbgPostError uses ebx, session, status, win32Error
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataError
     test    eax, eax
-    jz      .done
+    jz      .endProc
 
     mov     ecx, [status]
     mov     [eax + EventDataError.status], ecx
@@ -728,7 +728,7 @@ proc DbgPostError uses ebx, session, status, win32Error
     mov     [eax + EventDataError.win32Error], ecx
 
     stdcall DbgAddEvent, EVENT_TYPE_ERROR, NULL, eax, [session]
-.done:
+.endProc:
     ret
 endp
 
@@ -737,10 +737,10 @@ proc BpClearTemp uses ebx, session
     mov     ebx, [session]
     mov     eax, [ebx + DbgSession.tempBpAddr]
     test    eax, eax
-    jz      .done
+    jz      .endProc
     stdcall BpWriteByte, ebx, eax, [ebx + DbgSession.tempBpOrig]
     mov     [ebx + DbgSession.tempBpAddr], 0
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -756,10 +756,10 @@ proc BpSetTemp uses ebx, session, address
 
     mov     eax, [address]
     test    eax, eax
-    jz      .done
+    jz      .endProc
     stdcall BpFind, ebx, eax
     cmp     eax, -1
-    jne     .done
+    jne     .endProc
 
     mov     [orig], 0
     mov     [bytesRead], 0
@@ -768,19 +768,19 @@ proc BpSetTemp uses ebx, session, address
     invoke  ReadProcessMemory, [ebx + DbgSession.processHandle], [address], \
             edx, 1, ecx
     test    eax, eax
-    jz      .done
+    jz      .endProc
     cmp     [bytesRead], 1
-    jne     .done
+    jne     .endProc
 
     stdcall BpWriteInt3, ebx, [address]
     test    eax, eax
-    jz      .done
+    jz      .endProc
 
     mov     eax, [address]
     mov     [ebx + DbgSession.tempBpAddr], eax
     mov     eax, [orig]
     mov     [ebx + DbgSession.tempBpOrig], eax
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -842,7 +842,7 @@ proc BpMaskBuffer uses ebx esi edi, session, baseAddr, pBuf, count
     lea     esi, [ebx + DbgSession.bps]
 .loop:
     test    ecx, ecx
-    jz      .done
+    jz      .endProc
     mov     eax, [esi]
     sub     eax, [baseAddr]
     cmp     eax, [count]
@@ -854,7 +854,7 @@ proc BpMaskBuffer uses ebx esi edi, session, baseAddr, pBuf, count
     add     esi, 8
     dec     ecx
     jmp     .loop
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp

@@ -153,7 +153,7 @@ proc DbgCheckPe uses ebx esi, exePath
     invoke  CreateFileW, [exePath], GENERIC_READ, FILE_SHARE_READ, NULL, \
             OPEN_EXISTING, 0, NULL
     cmp     eax, INVALID_HANDLE_VALUE
-    je      .done
+    je      .endProc
     mov     ebx, eax
 
     lea     ecx, [header]
@@ -186,7 +186,7 @@ proc DbgCheckPe uses ebx esi, exePath
 
 .close:
     invoke  CloseHandle, ebx
-.done:
+.endProc:
     mov     eax, esi
     ret
 endp
@@ -200,20 +200,20 @@ proc DbgPollCommand uses ebx, session
     je      .stop
     cmp     eax, DBG_CMD_PAUSE
     je      .pause
-    jmp     .done
+    jmp     .endProc
 
 .pause:
     mov     [ebx + DbgSession.pauseRequested], TRUE
     invoke  DebugBreakProcess, [ebx + DbgSession.processHandle]
     test    eax, eax
-    jnz     .done
+    jnz     .endProc
     mov     [ebx + DbgSession.pauseRequested], FALSE
-    jmp     .done
+    jmp     .endProc
 
 .stop:
     invoke  TerminateProcess, [ebx + DbgSession.processHandle], 0
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -355,17 +355,17 @@ proc DbgHandleStop uses ebx esi edi, session, pEvent
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataResume
     test    eax, eax
-    jz      .done
+    jz      .endProc
     mov     [eax + EventDataResume.metod], esi      ; esi: DBG_CMD_RESUME or DBG_CMD_STEP
     stdcall DbgAddEvent, EVENT_TYPE_RESUME, NULL, eax, ebx
-    jmp     .done
+    jmp     .endProc
 
 .stop:
     mov     [ebx + DbgSession.stopped], FALSE
     mov     [ebx + DbgSession.hasPendingEvent], FALSE
     invoke  TerminateProcess, [ebx + DbgSession.processHandle], 0
 
-.done:
+.endProc:
     mov     eax, [ebx + DbgSession.continueStatus]
     ret
 endp

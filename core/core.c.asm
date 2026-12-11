@@ -21,12 +21,12 @@ section '.text' code readable executable
 
 proc DllEntryPoint hinstDLL, fdwReason, lpvReserved
     cmp     dword [fdwReason], DLL_PROCESS_ATTACH
-    jne     .done
+    jne     .endProc
 
     mov     eax, [hinstDLL]
     mov     [moduleHandle], eax
 
-.done:
+.endProc:
     mov     eax, TRUE
     ret
 endp
@@ -333,11 +333,11 @@ proc DbgResume uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.stopped], 0
-    je      .done
+    je      .endProc
     stdcall DbgSendCommand, ebx, DBG_CMD_RESUME
-.done:
+.endProc:
     ret
 endp
 
@@ -346,11 +346,11 @@ proc DbgStep uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.stopped], 0
-    je      .done
+    je      .endProc
     stdcall DbgSendCommand, ebx, DBG_CMD_STEP
-.done:
+.endProc:
     ret
 endp
 
@@ -359,13 +359,13 @@ proc DbgRunTo uses ebx, session, address
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.stopped], 0
-    je      .done
+    je      .endProc
     mov     eax, [address]
     mov     [ebx + DbgSession.commandArg], eax
     stdcall DbgSendCommand, ebx, DBG_CMD_RUNTO
-.done:
+.endProc:
     ret
 endp
 
@@ -374,13 +374,13 @@ proc DbgPause uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.state], DBG_STATE_ACTIVE
-    jne     .done
+    jne     .endProc
     cmp     [ebx + DbgSession.stopped], 0
-    jne     .done
+    jne     .endProc
     stdcall DbgSendCommand, ebx, DBG_CMD_PAUSE
-.done:
+.endProc:
     ret
 endp
 
@@ -389,14 +389,14 @@ proc DbgStop uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.state], DBG_STATE_ACTIVE
-    jne     .done
+    jne     .endProc
     mov     ecx, DBG_CMD_STOP
     xchg    ecx, [ebx + DbgSession.command]
     invoke  SetEvent, [ebx + DbgSession.commandEvent]
     mov     eax, TRUE
-.done:
+.endProc:
     ret
 endp
 
@@ -407,12 +407,12 @@ proc DbgGetRegisters uses ebx esi edi, session, pRegs
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.stopped], 0
-    je      .done
+    je      .endProc
     mov     edi, [pRegs]
     test    edi, edi
-    jz      .done
+    jz      .endProc
 
     stdcall ThreadFind, ebx, [ebx + DbgSession.stoppedThreadId]
     test    eax, eax
@@ -459,11 +459,11 @@ proc DbgGetRegisters uses ebx esi edi, session, pRegs
     mov     [edi + DbgRegisters.rSs], eax
 
     mov     eax, TRUE
-    jmp     .done
+    jmp     .endProc
 
 .fail:
     xor     eax, eax
-.done:
+.endProc:
     ret
 endp
 
@@ -474,9 +474,9 @@ proc DbgReadMemory uses ebx, session, readAddress, pBuffer, byteCount
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.stopped], 0
-    je      .done
+    je      .endProc
 
     mov     [bytesRead], 0
     lea     ecx, [bytesRead]
@@ -484,7 +484,7 @@ proc DbgReadMemory uses ebx, session, readAddress, pBuffer, byteCount
             [readAddress], [pBuffer], [byteCount], ecx
     stdcall BpMaskBuffer, ebx, [readAddress], [pBuffer], [bytesRead]
     mov     eax, [bytesRead]
-.done:
+.endProc:
     ret
 endp
 
@@ -496,9 +496,9 @@ proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     cmp     [ebx + DbgSession.stopped], 0
-    je      .done
+    je      .endProc
 
     stdcall BpFind, ebx, [bpAddress]
     cmp     eax, -1
@@ -515,7 +515,7 @@ proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
     mov     eax, [edx + 4]
     mov     [edi + 4], eax
     mov     eax, TRUE
-    jmp     .done
+    jmp     .endProc
 
 .add:
     cmp     [ebx + DbgSession.bpCount], DBG_MAX_BREAKPOINTS
@@ -544,11 +544,11 @@ proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
     mov     [edx + 4], eax
     inc     [ebx + DbgSession.bpCount]
     mov     eax, TRUE
-    jmp     .done
+    jmp     .endProc
 
 .fail:
     xor     eax, eax
-.done:
+.endProc:
     ret
 endp
 
@@ -556,9 +556,9 @@ proc DbgGetBaseAddress uses ebx, session
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     mov     eax, [ebx + DbgSession.baseAddress]
-.done:
+.endProc:
     ret
 endp
 
@@ -566,12 +566,12 @@ proc DbgIsBreakpoint uses ebx, session, address
     xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
     stdcall BpFind, ebx, [address]
     cmp     eax, -1
     setne   al
     movzx   eax, al
-.done:
+.endProc:
     ret
 endp
 

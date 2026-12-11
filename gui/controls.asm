@@ -74,7 +74,7 @@ endp
 
 
 proc ApplyFonts uses ebx
-    invoke  GetStockObject, 11              ; ANSI_FIXED_FONT
+    invoke  GetStockObject, SYSTEM_FIXED_FONT
     mov     ebx, eax
     invoke  SendMessageW, [hDisasmList], WM_SETFONT, ebx, TRUE
     invoke  SendMessageW, [hRegistersList], WM_SETFONT, ebx, TRUE
@@ -91,10 +91,10 @@ proc PlaceWindow, hWnd, x, y, w, h
             SWP_NOZORDER + SWP_NOACTIVATE
     mov     [layoutHdwp], eax
     test    eax, eax
-    jnz     .done
+    jnz     .endProc
 .direct:
     invoke  MoveWindow, [hWnd], [x], [y], [w], [h], TRUE
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -115,15 +115,15 @@ proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
     local rowsEnd:DWORD
 
     cmp     [clientWidth], 0
-    je      .done
+    je      .endProc
     cmp     [clientHeight], 0
-    je      .done
+    je      .endProc
     cmp     [hButtons], 0
-    je      .done
+    je      .endProc
     cmp     [hDisasmList], 0
-    je      .done
+    je      .endProc
     cmp     [hStatusBar], 0
-    je      .done
+    je      .endProc
 
     invoke  SendMessageW, [hStatusBar], WM_SIZE, 0, 0
     lea     eax, [rc]
@@ -292,11 +292,11 @@ proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
     stdcall PlaceWindow, [hLogList], 10, [logTop], eax, [logHeightPref]
 
     cmp     [layoutHdwp], 0
-    je      .done
+    je      .endProc
     invoke  EndDeferWindowPos, [layoutHdwp]
     mov     [layoutHdwp], 0
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -316,18 +316,18 @@ proc LayoutRow uses ebx, hLeft, leftVis, hRight, rightVis, y, height, leftWidth,
     mov     eax, [leftWidth]
     add     eax, 20
     stdcall PlaceWindow, [hRight], eax, [y], [rightWidth], [height]
-    jmp     .done
+    jmp     .endProc
 
 .leftOnly:
     stdcall PlaceWindow, [hLeft], 10, [y], ebx, [height]
-    jmp     .done
+    jmp     .endProc
 
 .rightOnly:
     cmp     [rightVis], 0
-    je      .done
+    je      .endProc
     stdcall PlaceWindow, [hRight], 10, [y], ebx, [height]
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -485,7 +485,7 @@ proc ToggleView uses ebx esi edi, menuId
     inc     esi
     cmp     esi, VIEW_COUNT
     jb      .find
-    jmp     .done
+    jmp     .endProc
 
 .found:
     mov     ebx, [viewTable + edi + 4]
@@ -507,7 +507,7 @@ proc ToggleView uses ebx esi edi, menuId
     invoke  GetClientRect, [hMainWnd], eax
     stdcall LayoutControls, [hMainWnd], [rc.right], [rc.bottom]
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -517,7 +517,7 @@ proc UpdateViewMenu uses ebx esi edi, hwnd
     invoke  GetMenu, [hwnd]
     mov     ebx, eax
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
 
     xor     esi, esi
 .loop:
@@ -533,7 +533,7 @@ proc UpdateViewMenu uses ebx esi edi, hwnd
     cmp     esi, VIEW_COUNT
     jb      .loop
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -621,17 +621,17 @@ endp
 proc TimerDebug uses ebx, hwnd, uMsg, idEvent, dwTime
     mov     ebx, [dbgSession]
     test    ebx, ebx
-    jz      .done
+    jz      .endProc
 
 .next:
     invoke  DbgPollEvent, ebx
     test    eax, eax
-    jz      .done
+    jz      .endProc
 
     stdcall LogEvent, eax
     jmp     .next
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -671,7 +671,7 @@ proc LogEvent uses ebx esi edi, slot
     je      .log
     cmp     eax, EVENT_TYPE_ERROR
     je      .error
-    jmp     .done
+    jmp     .endProc
 
 .start:
     mov     [memInit], 0
@@ -773,10 +773,10 @@ proc LogEvent uses ebx esi edi, slot
     invoke  SendMessageW, [hLogList], LB_ADDSTRING, 0, edi
     invoke  SendMessageW, [hLogList], LB_GETCOUNT, 0, 0
     dec     eax
-    js      .done
+    js      .endProc
     invoke  SendMessageW, [hLogList], LB_SETTOPINDEX, eax, 0
 
-.done:
+.endProc:
     cmp     [uiState], -1
     je      @F
     stdcall SetDebugState, [uiState]
@@ -813,8 +813,9 @@ proc RefreshPanels uses ebx esi edi, resetView
     lea     edi, [regs]
     invoke  DbgGetRegisters, [dbgSession], edi
     test    eax, eax
-    jz      .done
+    jz      .endProc
 
+    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, FALSE, 0 
     invoke  SendMessageW, [hRegistersList], LB_RESETCONTENT, 0, 0
     xor     ebx, ebx
 .regLoop:
@@ -834,10 +835,12 @@ proc RefreshPanels uses ebx esi edi, resetView
     cinvoke wsprintfW, ecx, flagsFormat, esi
     lea     ecx, [line]
     invoke  SendMessageW, [hRegistersList], LB_ADDSTRING, 0, ecx
+    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, TRUE, 0 
 
     lea     esi, [buf]
     invoke  DbgReadMemory, [dbgSession], [edi + DbgRegisters.rEsp], esi, 128
     mov     ebx, eax
+    
     stdcall FillStack, [hStackList], [edi + DbgRegisters.rEsp], esi, ebx
 
     cmp     [memInit], 0
@@ -862,7 +865,7 @@ proc RefreshPanels uses ebx esi edi, resetView
 @@:
     stdcall RefreshDisasm
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -882,10 +885,10 @@ proc RefreshDisasm uses ebx esi edi
     cmp     [DisasmStart], 0
     je      .raw
     stdcall FillCode, [hDisasmList], [disasmBase], esi, ebx
-    jmp     .done
+    jmp     .endProc
 .raw:
     stdcall FillDump, [hDisasmList], [disasmBase], esi, ebx, 8, 0
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -900,7 +903,7 @@ proc AnalyzeCurrent uses ebx esi edi, eip
     mov     eax, [eip]
     mov     [curAddr], eax
     cmp     [DisasmStart], 0
-    je      .done
+    je      .endProc
 
     lea     edi, [buf]
     mov     ecx, 12
@@ -915,22 +918,22 @@ proc AnalyzeCurrent uses ebx esi edi, eip
     lea     esi, [buf]
     invoke  DbgReadMemory, [dbgSession], [eip], esi, 32
     test    eax, eax
-    jz      .done
+    jz      .endProc
 
     lea     edx, [text]
     stdcall [DisasmStart], esi, 32, edx
     cld
     mov     word [text + 126], 0
     test    eax, eax
-    jz      .done
+    jz      .endProc
     cmp     eax, 15
-    ja      .done
+    ja      .endProc
     mov     [curInsnLen], eax
     lea     eax, [text]
     stdcall IsCallText, eax
     mov     [curIsCall], eax
 
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -940,9 +943,9 @@ proc DisasmGoto, address
     mov     eax, [address]
     mov     [disasmBase], eax
     cmp     [curUiState], DBG_UI_PAUSED
-    jne     .done
+    jne     .endProc
     stdcall RefreshDisasm
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -953,9 +956,9 @@ proc MemoryGoto, address
     mov     [memBase], eax
     mov     [memInit], 1
     cmp     [curUiState], DBG_UI_PAUSED
-    jne     .done
+    jne     .endProc
     stdcall RefreshMemory
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -964,9 +967,9 @@ endp
 proc GotoDisasmEip
     mov     eax, [curEip]
     test    eax, eax
-    jz      .done
+    jz      .endProc
     stdcall DisasmGoto, eax
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -975,14 +978,14 @@ endp
 proc FollowListItem, hList, toDisasm
     stdcall GetListItemData, [hList]
     test    eax, eax
-    jz      .done
+    jz      .endProc
     cmp     [toDisasm], 0
     je      .memory
     stdcall DisasmGoto, eax
-    jmp     .done
+    jmp     .endProc
 .memory:
     stdcall MemoryGoto, eax
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -1010,12 +1013,12 @@ endp
 proc ToggleBreakpointAtSelection
     stdcall GetSelectedCodeAddress
     test    eax, eax
-    jz      .done
+    jz      .endProc
     invoke  DbgToggleBreakpoint, [dbgSession], eax
     test    eax, eax
-    jz      .done
+    jz      .endProc
     stdcall RefreshPanels, 0
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -1024,9 +1027,9 @@ endp
 proc RunToCursorAction
     stdcall GetSelectedCodeAddress
     test    eax, eax
-    jz      .done
+    jz      .endProc
     invoke  DbgRunTo, [dbgSession], eax
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -1036,17 +1039,17 @@ proc IsCallText, pText
     mov     ecx, [pText]
     xor     eax, eax
     cmp     dword [ecx], 0x00610063         ; 'c','a'
-    jne     .done
+    jne     .endProc
     cmp     dword [ecx + 4], 0x006C006C     ; 'l','l'
-    jne     .done
+    jne     .endProc
     movzx   edx, word [ecx + 8]
     cmp     edx, ' '
     je      .yes
     test    edx, edx
-    jnz     .done
+    jnz     .endProc
 .yes:
     mov     eax, TRUE
-.done:
+.endProc:
     ret
 endp
 
@@ -1057,10 +1060,10 @@ proc StepOverAction
     mov     eax, [curAddr]
     add     eax, [curInsnLen]
     invoke  DbgRunTo, [dbgSession], eax
-    jmp     .done
+    jmp     .endProc
 .plain:
     invoke  DbgStep, [dbgSession]
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -1075,13 +1078,14 @@ proc FillCode uses ebx esi edi, hList, baseAddr, pBuf, total
     local remaining:DWORD
     local isBp:DWORD
 
+    invoke  SendMessageW, [hList], WM_SETREDRAW, FALSE, 0 
     invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
     mov     [rowOffset], 0
 
 .next:
     mov     eax, [total]
     sub     eax, [rowOffset]
-    jbe     .done
+    jbe     .endProc
     mov     [remaining], eax
 
     mov     eax, [pBuf]
@@ -1113,11 +1117,11 @@ proc FillCode uses ebx esi edi, hList, baseAddr, pBuf, total
     mov     word [text + 126], 0
 
     test    eax, eax
-    jz      .done
+    jz      .endProc
     cmp     eax, 15
-    ja      .done
+    ja      .endProc
     cmp     eax, [remaining]
-    ja      .done
+    ja      .endProc
     mov     [insnLen], eax
 
     mov     ecx, [baseAddr]
@@ -1190,7 +1194,8 @@ proc FillCode uses ebx esi edi, hList, baseAddr, pBuf, total
     add     [rowOffset], eax
     jmp     .next
 
-.done:
+.endProc:
+    invoke  SendMessageW, [hList], WM_SETREDRAW, TRUE, 0
     xor     eax, eax
     ret
 endp
@@ -1225,7 +1230,7 @@ proc HexBytes uses esi edi, outBuf, src, count
     mov     ecx, [count]
 .loop:
     test    ecx, ecx
-    jz      .done
+    jz      .endProc
     movzx   eax, byte [esi]
     inc     esi
     mov     edx, eax
@@ -1239,7 +1244,7 @@ proc HexBytes uses esi edi, outBuf, src, count
     add     edi, 6
     dec     ecx
     jmp     .loop
-.done:
+.endProc:
     mov     eax, edi
     ret
 endp
@@ -1251,7 +1256,7 @@ proc AsciiBytes uses esi edi, outBuf, src, count
     mov     ecx, [count]
 .loop:
     test    ecx, ecx
-    jz      .done
+    jz      .endProc
     movzx   eax, byte [esi]
     inc     esi
     cmp     eax, 20h
@@ -1265,7 +1270,7 @@ proc AsciiBytes uses esi edi, outBuf, src, count
     add     edi, 2
     dec     ecx
     jmp     .loop
-.done:
+.endProc:
     mov     eax, edi
     ret
 endp
@@ -1274,14 +1279,14 @@ endp
 proc FillDump uses ebx esi edi, hList, baseAddr, pBuf, total, rowLen, withAscii
     local line[200]:WORD
     local rowOffset:DWORD
-
+    invoke  SendMessageW, [hList], WM_SETREDRAW, FALSE, 0 
     invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
     mov     [rowOffset], 0
 
 .row:
     mov     eax, [total]
     sub     eax, [rowOffset]
-    jbe     .done
+    jbe     .endProc
     cmp     eax, [rowLen]
     jbe     @F
     mov     eax, [rowLen]
@@ -1317,7 +1322,8 @@ proc FillDump uses ebx esi edi, hList, baseAddr, pBuf, total, rowLen, withAscii
     add     [rowOffset], ebx
     jmp     .row
 
-.done:
+.endProc:
+    invoke  SendMessageW, [hList], WM_SETREDRAW, TRUE, 0 
     xor     eax, eax
     ret
 endp
@@ -1327,13 +1333,14 @@ proc FillStack uses ebx esi edi, hList, baseAddr, pBuf, total
     local line[40]:WORD
     local value:DWORD
 
+    invoke  SendMessageW, [hList], WM_SETREDRAW, FALSE, 0 
     invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
     mov     ebx, [total]
     shr     ebx, 2
     xor     edi, edi
 .next:
     cmp     edi, ebx
-    jae     .done
+    jae     .endProc
     mov     eax, [pBuf]
     mov     eax, [eax + edi * 4]
     mov     [value], eax
@@ -1345,7 +1352,8 @@ proc FillStack uses ebx esi edi, hList, baseAddr, pBuf, total
     invoke  SendMessageW, [hList], LB_SETITEMDATA, eax, [value]
     inc     edi
     jmp     .next
-.done:
+.endProc:
+    invoke  SendMessageW, [hList], WM_SETREDRAW, TRUE, 0 
     xor     eax, eax
     ret
 endp
@@ -1412,23 +1420,23 @@ endp
 proc GetDataSectionOrBase
     stdcall FindDataSection
     test    eax, eax
-    jnz     .done
+    jnz     .endProc
     invoke  DbgGetBaseAddress, [dbgSession]
-.done:
+.endProc:
     ret
 endp
 
 
 proc GotoDataSection
     cmp     [curUiState], DBG_UI_PAUSED
-    jne     .done
+    jne     .endProc
     stdcall GetDataSectionOrBase
     test    eax, eax
-    jz      .done
+    jz      .endProc
     mov     [memBase], eax
     mov     [memInit], 1
     stdcall RefreshMemory
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -1438,16 +1446,16 @@ proc GotoStack
     local regs:DbgRegisters
 
     cmp     [curUiState], DBG_UI_PAUSED
-    jne     .done
+    jne     .endProc
     lea     eax, [regs]
     invoke  DbgGetRegisters, [dbgSession], eax
     test    eax, eax
-    jz      .done
+    jz      .endProc
     mov     eax, [regs.rEsp]
     mov     [memBase], eax
     mov     [memInit], 1
     stdcall RefreshMemory
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -1458,14 +1466,14 @@ proc GotoAddressDialog, hwnd, target
     mov     [gotoTarget], eax
     invoke  DialogBoxParamW, [wc.hInstance], IDD_GOTO, [hwnd], GotoDlgProc, 0
     cmp     eax, 1
-    jne     .done
+    jne     .endProc
     cmp     [gotoTarget], 0
     jne     .disasm
     stdcall MemoryGoto, [gotoResult]
-    jmp     .done
+    jmp     .endProc
 .disasm:
     stdcall DisasmGoto, [gotoResult]
-.done:
+.endProc:
     xor     eax, eax
     ret
 endp
@@ -1480,7 +1488,7 @@ proc GotoDlgProc uses ebx, hwnd, uMsg, wParam, lParam
     cmp     [uMsg], WM_COMMAND
     je      .command
     xor     eax, eax
-    jmp     .done
+    jmp     .endProc
 
 .init:
     mov     eax, [memBase]
@@ -1493,7 +1501,7 @@ proc GotoDlgProc uses ebx, hwnd, uMsg, wParam, lParam
     invoke  SetDlgItemTextW, [hwnd], IDC_GOTO_EDIT, ebx
     invoke  SendDlgItemMessageW, [hwnd], IDC_GOTO_EDIT, EM_SETSEL, 0, -1
     mov     eax, TRUE
-    jmp     .done
+    jmp     .endProc
 
 .command:
     mov     eax, [wParam]
@@ -1503,7 +1511,7 @@ proc GotoDlgProc uses ebx, hwnd, uMsg, wParam, lParam
     cmp     eax, IDCANCEL
     je      .cancel
     xor     eax, eax
-    jmp     .done
+    jmp     .endProc
 
 .ok:
     lea     ebx, [buf]
@@ -1515,20 +1523,20 @@ proc GotoDlgProc uses ebx, hwnd, uMsg, wParam, lParam
     invoke  MessageBoxW, [hwnd], invalidAddressText, windowTitle, \
             MB_OK + MB_ICONWARNING
     mov     eax, TRUE
-    jmp     .done
+    jmp     .endProc
 
 .valid:
     mov     eax, [value]
     mov     [gotoResult], eax
     invoke  EndDialog, [hwnd], 1
     mov     eax, TRUE
-    jmp     .done
+    jmp     .endProc
 
 .cancel:
     invoke  EndDialog, [hwnd], 0
     mov     eax, TRUE
 
-.done:
+.endProc:
     ret
 endp
 
