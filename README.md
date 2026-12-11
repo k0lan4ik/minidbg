@@ -45,4 +45,4 @@ You need [FASM](https://flatassembler.net/).
 
 ## Feedback
 
-If you see a bug or have an idea, please open an issue. I am a student, so I am happy to learn from you.
+If you see a bug or have an idea, please open an issue.
