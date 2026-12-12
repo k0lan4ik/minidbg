@@ -1,17 +1,21 @@
 proc CreateControls uses ebx esi edi, hwnd, hInstance
     xor     esi, esi
-.buttonLoop:
-    imul    edi, esi, BUTTON_ENTRY_SIZE
-    invoke  CreateWindowExW, 0, buttonClass, [buttonTable + edi], \
-            WS_CHILD + WS_VISIBLE + WS_TABSTOP + BS_PUSHBUTTON, \
-            [buttonTable + edi + 8], 10, [buttonTable + edi + 12], 26, \
-            [hwnd], [buttonTable + edi + 4], [hInstance], NULL
+    invoke  CreateWindowExW, esi, toolbarClass, NULL, \
+            WS_CHILD + WS_VISIBLE + TBSTYLE_FLAT + TBSTYLE_TOOLTIPS + CCS_NODIVIDER, \  
+            esi, esi, esi, esi, [hwnd], IDC_TOOLBAR, [hInstance], NULL
     test    eax, eax
     jz      .fail
-    mov     [hButtons + esi * 4], eax
-    inc     esi
-    cmp     esi, BUTTON_COUNT
-    jb      .buttonLoop
+    mov     [hToolbar], eax
+
+    invoke  SendMessageW, [hToolbar], TB_BUTTONSTRUCTSIZE, 20, 0       
+    invoke  ImageList_LoadImageW, [hInstance], IDB_TOOLBAR, TOOLBAR_ICON_SIZE, 0, \
+            0x00FF00FF, IMAGE_BITMAP, LR_CREATEDIBSECTION             ; magenta mask
+    test    eax, eax
+    jz      .fail
+    mov     [hToolbarImages], eax
+    invoke  SendMessageW, [hToolbar], TB_SETIMAGELIST, 0, eax      
+    invoke  SendMessageW, [hToolbar], TB_ADDBUTTONS, TOOLBAR_ITEMS, toolbarButtons
+    invoke  SendMessageW, [hToolbar], TB_AUTOSIZE, 0, 0        
 
     invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listBoxClass, NULL, \
             WS_CHILD + WS_VISIBLE + WS_VSCROLL + WS_HSCROLL + \
@@ -118,7 +122,7 @@ proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
     je      .endProc
     cmp     [clientHeight], 0
     je      .endProc
-    cmp     [hButtons], 0
+    cmp     [hToolbar], 0
     je      .endProc
     cmp     [hDisasmList], 0
     je      .endProc
@@ -140,8 +144,14 @@ proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
     or      eax, [viewStack]
     mov     [lowerVisible], eax
 
-    mov     [listTop], 46
-    mov     [layoutListTop], 46
+    invoke  SendMessageW, [hToolbar], TB_AUTOSIZE, 0, 0
+    lea     eax, [rc]
+    invoke  GetWindowRect, [hToolbar], eax
+    mov     eax, [rc.bottom]
+    sub     eax, [rc.top]
+    add     eax, TOOLBAR_GAP
+    mov     [listTop], eax
+    mov     [layoutListTop], eax
 
     mov     eax, [clientHeight]
     sub     eax, [statusHeight]
@@ -272,15 +282,6 @@ proc LayoutControls uses ebx esi edi, hwnd, clientWidth, clientHeight
 
     invoke  BeginDeferWindowPos, 16
     mov     [layoutHdwp], eax
-
-    xor     esi, esi
-.moveButtons:
-    imul    edi, esi, BUTTON_ENTRY_SIZE
-    stdcall PlaceWindow, [hButtons + esi * 4], [buttonTable + edi + 8], 10, \
-            [buttonTable + edi + 12], 26
-    inc     esi
-    cmp     esi, BUTTON_COUNT
-    jb      .moveButtons
 
     stdcall LayoutRow, [hDisasmList], [viewDisasm], [hRegistersList], [viewRegisters], \
             [listTop], [upperHeight], [leftWidth], [rightWidth]
@@ -549,9 +550,9 @@ proc SetDebugState uses ebx esi edi, uiState
 .buttonLoop:
     imul    edi, esi, BUTTON_ENTRY_SIZE
     xor     eax, eax
-    test    ebx, [buttonTable + edi + 16]
+    test    ebx, [toolbarStates + edi + 4]
     setnz   al
-    invoke  EnableWindow, [hButtons + esi * 4], eax
+    invoke  SendMessageW, [hToolbar], TB_ENABLEBUTTON, [toolbarStates + edi], eax
     inc     esi
     cmp     esi, BUTTON_COUNT
     jb      .buttonLoop

@@ -20,15 +20,6 @@ IDM_DEBUG_STEPOVER      = 2206
 IDM_DEBUG_RUNTO         = 2207
 IDM_DEBUG_TOGGLEBP      = 2208
 
-IDC_START_BUTTON        = 3101
-IDC_CONTINUE_BUTTON     = 3102
-IDC_PAUSE_BUTTON        = 3103
-IDC_STEP_BUTTON         = 3104
-IDC_STOP_BUTTON         = 3105
-IDC_STEPOVER_BUTTON     = 3106
-IDC_RUNTO_BUTTON        = 3107
-IDC_TOGGLEBP_BUTTON     = 3108
-
 IDC_DISASM_LIST         = 3201
 IDC_REGISTERS_LIST      = 3202
 IDC_MEMORY_LIST         = 3203
@@ -36,6 +27,18 @@ IDC_STACK_LIST          = 3204
 IDC_LOG_LIST            = 3205
 
 IDC_STATUS_BAR          = 3301
+IDC_TOOLBAR             = 3302
+
+IDI_MAIN                = 1
+IDB_TOOLBAR             = 301
+
+TOOLBAR_ICON_SIZE       = 24
+TOOLBAR_ITEMS           = 12
+TOOLBAR_GAP             = 6
+
+TBX_BUTTON              = 0
+TBX_SEP                 = 1
+TBX_ENABLED             = 4
 
 TIMER_ID                = 1
 MIN_PANELS_HEIGHT       = 40
@@ -50,7 +53,7 @@ BTN_RUNNING             = 2
 BTN_PAUSED              = 4
 
 BUTTON_COUNT            = 8
-BUTTON_ENTRY_SIZE       = 20
+BUTTON_ENTRY_SIZE       = 8
 
 REG_COUNT               = 16
 
@@ -81,3 +84,10 @@ IDM_DISASM_EIP          = 2310
 IDM_DISASM_HERE         = 2311
 IDM_STACK_DISASM        = 2312
 IDM_STACK_MEMORY        = 2313
+
+
+macro tbbtn image, id, style {
+    dd  image, id
+    db  TBX_ENABLED, style, 0, 0
+    dd  0, -1
+}

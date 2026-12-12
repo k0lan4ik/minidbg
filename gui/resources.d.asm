@@ -2,15 +2,6 @@ buttonClass     du 'BUTTON', 0
 listBoxClass    du 'LISTBOX', 0
 statusBarClass  du 'msctls_statusbar32', 0
 
-startText       du 'Start', 0
-continueText    du 'Continue', 0
-pauseText       du 'Pause', 0
-stepText        du 'Step', 0
-stepOverText    du 'Step Over', 0
-runToText       du 'Run to Cursor', 0
-toggleBpText    du 'Toggle BP', 0
-stopText        du 'Stop', 0
-
 readyText       du 'Ready', 0
 runningText     du 'Running', 0
 pausedText      du 'Paused', 0
@@ -20,16 +11,52 @@ exeFilter       du 'Executable files (*.exe)', 0, '*.exe', 0, \
 
 icc INITCOMMONCONTROLSEX sizeof.INITCOMMONCONTROLSEX, ICC_BAR_CLASSES
 
-buttonTable dd startText,    IDC_START_BUTTON,    10,  70,  BTN_IDLE, \
-               continueText, IDC_CONTINUE_BUTTON, 90,  80,  BTN_PAUSED, \
-               pauseText,    IDC_PAUSE_BUTTON,    180, 70,  BTN_RUNNING, \
-               stepText,     IDC_STEP_BUTTON,     260, 60,  BTN_PAUSED, \
-               stepOverText, IDC_STEPOVER_BUTTON, 330, 90,  BTN_PAUSED, \
-               runToText,    IDC_RUNTO_BUTTON,    430, 110, BTN_PAUSED, \
-               toggleBpText, IDC_TOGGLEBP_BUTTON, 550, 90,  BTN_PAUSED, \
-               stopText,     IDC_STOP_BUTTON,     650, 70,  BTN_RUNNING + BTN_PAUSED
+toolbarClass    du 'ToolbarWindow32', 0
 
-hButtons           dd BUTTON_COUNT dup 0
+toolbarButtons:
+    tbbtn 0, IDM_DEBUG_START,    TBX_BUTTON
+    tbbtn 0, 0,                  TBX_SEP
+    tbbtn 1, IDM_DEBUG_CONTINUE, TBX_BUTTON
+    tbbtn 2, IDM_DEBUG_PAUSE,    TBX_BUTTON
+    tbbtn 0, 0,                  TBX_SEP
+    tbbtn 3, IDM_DEBUG_STEP,     TBX_BUTTON
+    tbbtn 4, IDM_DEBUG_STEPOVER, TBX_BUTTON
+    tbbtn 5, IDM_DEBUG_RUNTO,    TBX_BUTTON
+    tbbtn 0, 0,                  TBX_SEP
+    tbbtn 6, IDM_DEBUG_TOGGLEBP, TBX_BUTTON
+    tbbtn 0, 0,                  TBX_SEP
+    tbbtn 7, IDM_DEBUG_STOP,     TBX_BUTTON
+
+toolbarStates dd IDM_DEBUG_START,    BTN_IDLE, \
+                 IDM_DEBUG_CONTINUE, BTN_PAUSED, \
+                 IDM_DEBUG_PAUSE,    BTN_RUNNING, \
+                 IDM_DEBUG_STEP,     BTN_PAUSED, \
+                 IDM_DEBUG_STEPOVER, BTN_PAUSED, \
+                 IDM_DEBUG_RUNTO,    BTN_PAUSED, \
+                 IDM_DEBUG_TOGGLEBP, BTN_PAUSED, \
+                 IDM_DEBUG_STOP,     BTN_RUNNING + BTN_PAUSED
+
+tipStart        du 'Start', 0
+tipContinue     du 'Continue (F9)', 0
+tipPause        du 'Pause', 0
+tipStep         du 'Step (F7)', 0
+tipStepOver     du 'Step over (F8)', 0
+tipRunTo        du 'Run to cursor (F4)', 0
+tipToggleBp     du 'Toggle breakpoint (F2)', 0
+tipStop         du 'Stop', 0
+
+tipTable dd IDM_DEBUG_START,    tipStart, \
+            IDM_DEBUG_CONTINUE, tipContinue, \
+            IDM_DEBUG_PAUSE,    tipPause, \
+            IDM_DEBUG_STEP,     tipStep, \
+            IDM_DEBUG_STEPOVER, tipStepOver, \
+            IDM_DEBUG_RUNTO,    tipRunTo, \
+            IDM_DEBUG_TOGGLEBP, tipToggleBp, \
+            IDM_DEBUG_STOP,     tipStop, \
+            0, 0
+
+hToolbar        dd 0
+hToolbarImages  dd 0
 
 hDisasmList        dd 0
 hRegistersList     dd 0
