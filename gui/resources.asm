@@ -67,6 +67,7 @@
             menuitem '&Registers', IDM_VIEW_REGISTERS, 0
             menuitem '&Memory', IDM_VIEW_MEMORY, 0
             menuitem '&Stack', IDM_VIEW_STACK, 0
+            menuitem 'Stack &frames', IDM_VIEW_FRAMES, 0
             menuitem '&Log', IDM_VIEW_LOG, 0
             menuseparator
             menuitem <'&Go to address...',9,'Ctrl+G'>, IDM_GOTO_ADDR, 0
