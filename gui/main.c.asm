@@ -11,7 +11,7 @@ DBG_API_VERSION = 00000001h
 
 section '.data' data readable writeable
 
-    ;  application strings 
+    ; ---------- application strings ----------
     className           du 'MiniDbgWindow', 0
     windowTitle         du 'MiniDbg', 0
     dllName             du 'miniDbgCore.dll', 0
@@ -22,7 +22,7 @@ section '.data' data readable writeable
     errorVersionCore    du 'Unsupported miniDbgCore.dll version', 0
     errorCreateDbg      du 'Failed to create a debug session', 0
 
-    ;  core library imports 
+    ; ---------- core library imports ----------
     nameDbgGetApiVersion    db 'DbgGetApiVersion', 0
     nameDbgCreate           db 'DbgCreate', 0
     nameDbgDestroy          db 'DbgDestroy', 0
@@ -56,37 +56,16 @@ section '.data' data readable writeable
                    nameDbgGetBaseAddress,   DbgGetBaseAddress, \
                    0, 0
 
-    DbgGetApiVersion    dd ?
-    DbgCreate           dd ?
-    DbgDestroy          dd ?
-    DbgStart            dd ?
-    DbgPollEvent        dd ?
-    DbgResume           dd ?
-    DbgStep             dd ?
-    DbgPause            dd ?
-    DbgStop             dd ?
-    DbgGetRegisters     dd ?
-    DbgToggleBreakpoint dd ?
-    DbgIsBreakpoint     dd ?
-    DbgRunTo            dd ?
-    DbgReadMemory       dd ?
-    DbgGetBaseAddress   dd ?
-    DisasmStart         dd 0
-
-    ;  application state 
+    ; ---------- application state ----------
     wc              WNDCLASSEX sizeof.WNDCLASSEX, 0, WindowProc, 0, 0, \
                         NULL, NULL, NULL, COLOR_WINDOW + 1, IDR_MAIN_MENU, \
                         className, NULL
-    msg             MSG
-
-    coreModule      dd 0
-    disasmModule    dd 0
-    dbgSession      dd 0
-    hMainWnd        dd 0
-    hAccel          dd 0
-
     include 'resources.d.asm'
     include 'state.d.asm'
+
+    ; must stay last in '.data': uninitialized data is not stored in the file
+    include 'main.ud.asm'
+    include 'state.ud.asm'
 
 
 section '.text' code readable executable
@@ -191,17 +170,18 @@ proc EntryPoint
     stdcall [DbgDestroy], [dbgSession]
 
 .errorFreeLibrary:
-    stdcall FreeLibraries
+    stdcall Cleanup
     invoke  ExitProcess, 1
 
 .exitProc:
     stdcall [DbgDestroy], [dbgSession]
-    stdcall FreeLibraries
+    stdcall Cleanup
     invoke  ExitProcess, [msg.wParam]
 endp
 
 
-proc FreeLibraries
+proc Cleanup
+    stdcall ModelFree
     cmp     [disasmModule], 0
     je      @F
     invoke  FreeLibrary, [disasmModule]
@@ -249,7 +229,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     invoke  DefWindowProcW, [hwnd], [uMsg], [wParam], [lParam]
     jmp     .endProc
 
-;  lifetime 
+; ---------- lifetime ----------
 .create:
     stdcall CreateControls, [hwnd], [wc.hInstance]
     test    eax, eax
@@ -283,7 +263,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     invoke  PostQuitMessage, 0
     jmp     .zero
 
-;  commands 
+; ---------- commands ----------
 .command:
     mov     eax, [wParam]
     and     eax, 0FFFFh
@@ -306,7 +286,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     stdcall ToggleView, eax
     jmp     .zero
 
-;  notifications 
+; ---------- notifications ----------
 .notify:
     mov     ecx, [lParam]
     mov     eax, [ecx + 8]
@@ -343,7 +323,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     jnz     .endProc
     jmp     .default
 
-;  panel splitters 
+; ---------- panel splitters ----------
 .setCursor:
     stdcall SplitterSetCursor, [hwnd], [wParam]
     test    eax, eax
@@ -379,7 +359,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     mov     [dragIndex], -1
     jmp     .zero
 
-;  list extension requests 
+; ---------- list extension requests ----------
 .extUp:
     stdcall DisasmExtendUp
     jmp     .zero
@@ -422,5 +402,3 @@ section '.idata' import data readable writeable
     include 'API/COMDLG32.INC'
     include 'API/COMCTL32.INC'
 
-
-section '.reloc' fixups data readable discardable

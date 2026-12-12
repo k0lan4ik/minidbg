@@ -120,8 +120,6 @@ pauseReasonTable  dd reasonUnknown, reasonInitial, reasonManual, \
                      reasonStep, reasonBreakpoint, reasonException, \
                      reasonTemp
 
-zeroData          dd 0, 0, 0, 0
-
 ;  registers 
 regFormat         du '%s  %08X', 0
 flagsFormat       du 'FLAGS  %s', 0
@@ -164,6 +162,7 @@ flagBits          db 0, 2, 4, 6, 7, 8, 9, 10, 11
 flagChars         du 'CPAZSTIDO'
 
 ;  list columns 
+hdrMarker       du 0
 hdrAddress      du 'Address', 0
 hdrHexDump      du 'Hex dump', 0
 hdrDisasm       du 'Disassembly', 0
@@ -173,9 +172,8 @@ hdrComment      du 'Comment', 0
 hdrFrame        du 'Frame (EBP)', 0
 hdrPc           du 'Address', 0
 hdrLocation     du 'Location', 0
-hdrMark         du ' ', 0
 
-columnsCode     dd 4, hdrMark, 28, hdrAddress, 90, hdrHexDump, 200, hdrDisasm, 540
+columnsCode     dd 4, hdrMarker, 36, hdrAddress, 90, hdrHexDump, 200, hdrDisasm, 540
 columnsMemory   dd 3, hdrAddress, 90, hdrHexDump, 400, hdrAscii, 160
 columnsStack    dd 3, hdrAddress, 120, hdrValue, 90, hdrComment, 520
 

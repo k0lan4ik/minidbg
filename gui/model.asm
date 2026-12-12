@@ -4,11 +4,6 @@ proc ModelInit uses ebx
     invoke  GetProcessHeap
     mov     ebx, eax
 
-    invoke  HeapAlloc, ebx, 8, CODE_CACHE_LINES * CE_SIZE
-    test    eax, eax
-    jz      .fail
-    mov     [codeCache], eax
-
     invoke  HeapAlloc, ebx, 8, STAGE_LINES * CE_SIZE
     test    eax, eax
     jz      .fail
@@ -39,6 +34,85 @@ proc ModelInit uses ebx
 
 .fail:
     xor     eax, eax
+    ret
+endp
+
+proc BufGrow uses ebx esi edi, ppData, pCap, elemSize, needed
+    mov     esi, [pCap]
+    mov     ebx, [esi]
+    cmp     ebx, [needed]
+    jae     .ok
+
+    test    ebx, ebx
+    jnz     .double
+    mov     ebx, BUF_MIN_CAP
+.double:
+    cmp     ebx, [needed]
+    jae     .sized
+    add     ebx, ebx
+    jmp     .double
+
+.sized:
+    mov     edi, ebx
+    imul    edi, [elemSize]
+    invoke  GetProcessHeap
+    mov     ecx, [ppData]
+    mov     edx, [ecx]
+    test    edx, edx
+    jnz     .realloc
+    invoke  HeapAlloc, eax, 8, edi                  ; HEAP_ZERO_MEMORY
+    jmp     .allocated
+.realloc:
+    invoke  HeapReAlloc, eax, 8, edx, edi
+.allocated:
+    test    eax, eax
+    jz      .fail
+    mov     ecx, [ppData]
+    mov     [ecx], eax
+    mov     [esi], ebx
+.ok:
+    mov     eax, TRUE
+    ret
+
+.fail:
+    xor     eax, eax
+    ret
+endp
+
+
+proc FreeBlock uses ebx, ppData
+    mov     ebx, [ppData]
+    mov     ecx, [ebx]
+    test    ecx, ecx
+    jz      .endProc
+    mov     dword [ebx], 0
+    push    ecx
+    invoke  GetProcessHeap
+    pop     ecx
+    invoke  HeapFree, eax, 0, ecx
+.endProc:
+    xor     eax, eax
+    ret
+endp
+
+
+proc ModelFree
+    stdcall FreeBlock, codeCache
+    stdcall FreeBlock, stageBuf
+    stdcall FreeBlock, memData
+    stdcall FreeBlock, chunkEpoch
+    stdcall FreeBlock, chunkOk
+    stdcall FreeBlock, stackData
+    stdcall FreeBlock, framesData
+    stdcall FreeBlock, modulesData
+    xor     eax, eax
+    mov     [codeCount], eax
+    mov     [codeCap], eax
+    mov     [stackRows], eax
+    mov     [frameCount], eax
+    mov     [frameCap], eax
+    mov     [moduleCount], eax
+    mov     [moduleCap], eax
     ret
 endp
 
@@ -298,8 +372,18 @@ proc DecodeRegion uses ebx esi edi, startAddr, stopAddr, maxLines, pDest
     lea     esi, [text]
     mov     edi, [dest]
     lea     edi, [edi + CE_TEXT]
-    mov     ecx, 32
-    rep     movsd
+    mov     ecx, CE_TEXT_CHARS
+.narrow:
+    mov     ax, [esi]
+    test    ax, ax
+    jz      .narrowEnd
+    mov     [edi], al
+    add     esi, 2
+    inc     edi
+    dec     ecx
+    jnz     .narrow
+.narrowEnd:
+    mov     byte [edi], 0
     mov     eax, [dest]
     add     eax, CE_SIZE
     mov     [dest], eax
@@ -342,6 +426,9 @@ endp
 proc CodeRebuild, address
     mov     [codeCount], 0
     mov     [extUpFailed], 0
+    stdcall BufGrow, codeCache, codeCap, CE_SIZE, CODE_INIT_LINES
+    test    eax, eax
+    jz      .endProc
     stdcall DecodeRegion, [address], 0, CODE_INIT_LINES, [codeCache]
     mov     [codeCount], eax
     test    eax, eax
@@ -373,6 +460,11 @@ proc CodeExtendUp uses ebx esi edi
     jbe     @F
     mov     [codeCount], ecx
 @@:
+    mov     eax, [codeCount]
+    add     eax, [k]
+    stdcall BufGrow, codeCache, codeCap, CE_SIZE, eax
+    test    eax, eax
+    jz      .none
     mov     ecx, [codeCount]
     imul    ecx, CE_SIZE / 4
     mov     esi, [codeCache]
@@ -408,6 +500,9 @@ proc CodeExtendDown
     add     eax, CODE_DOWN_LINES
     cmp     eax, CODE_CACHE_LINES
     ja      .full
+    stdcall BufGrow, codeCache, codeCap, CE_SIZE, eax
+    test    eax, eax
+    jz      .none
 
     mov     eax, [codeCount]
     dec     eax
@@ -737,7 +832,11 @@ proc BuildFrames uses ebx esi edi, pRegs
     mov     eax, [esi + DbgRegisters.rEsp]
     mov     [espv], eax
 
-    mov     edi, frames
+    mov     [frameCount], 0
+    stdcall BufGrow, framesData, frameCap, FRAME_ENTRY, 1
+    test    eax, eax
+    jz      .done
+    mov     edi, [framesData]
     mov     eax, [esi + DbgRegisters.rEip]
     mov     [edi], eax
     mov     dword [edi + 4], 0
@@ -798,8 +897,13 @@ proc BuildFrames uses ebx esi edi, pRegs
     mov     [ebpv], eax
 
 .loop:
-    cmp     [frameCount], FRAME_MAX
+    mov     eax, [frameCount]
+    cmp     eax, FRAME_LIMIT
     jae     .done
+    inc     eax
+    stdcall BufGrow, framesData, frameCap, FRAME_ENTRY, eax
+    test    eax, eax
+    jz      .done
     mov     eax, [slot]
     cmp     eax, [espv]
     jb      .done
@@ -814,7 +918,7 @@ proc BuildFrames uses ebx esi edi, pRegs
     jz      .done
 
     imul    edi, [frameCount], FRAME_ENTRY
-    add     edi, frames
+    add     edi, [framesData]
     mov     [edi], eax
     mov     eax, [slot]
     mov     [edi + 4], eax
@@ -860,10 +964,14 @@ endp
 
 proc ModuleAdd uses ebx esi edi, base, pPath
     mov     eax, [moduleCount]
-    cmp     eax, MOD_MAX
+    cmp     eax, MOD_LIMIT
     jae     .endProc
-    imul    edi, eax, MOD_SIZE
-    add     edi, modules
+    inc     eax
+    stdcall BufGrow, modulesData, moduleCap, MOD_SIZE, eax
+    test    eax, eax
+    jz      .endProc
+    imul    edi, [moduleCount], MOD_SIZE
+    add     edi, [modulesData]
     mov     eax, [base]
     mov     [edi], eax
     mov     dword [edi + 4], 0
@@ -904,7 +1012,7 @@ proc ModuleAdd uses ebx esi edi, base, pPath
 endp
 
 proc ModuleRemove uses esi edi, base
-    mov     esi, modules
+    mov     esi, [modulesData]
     xor     edx, edx
 .find:
     cmp     edx, [moduleCount]
@@ -921,7 +1029,7 @@ proc ModuleRemove uses esi edi, base
     cmp     edx, ecx
     je      .endProc
     imul    eax, ecx, MOD_SIZE
-    add     eax, modules
+    add     eax, [modulesData]
     mov     edi, esi
     mov     esi, eax
     mov     ecx, MOD_SIZE / 4
@@ -961,7 +1069,7 @@ endp
 
 proc ModuleFind uses ebx esi, address
     xor     ebx, ebx
-    mov     esi, modules
+    mov     esi, [modulesData]
 .next:
     cmp     ebx, [moduleCount]
     jae     .none

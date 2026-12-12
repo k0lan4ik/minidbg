@@ -204,6 +204,10 @@ proc LogEvent uses ebx esi edi, slot
 .add:
     invoke  SendMessageW, [hLogList], LB_ADDSTRING, 0, edi
     invoke  SendMessageW, [hLogList], LB_GETCOUNT, 0, 0
+    cmp     eax, LOG_LIMIT
+    jbe     @F
+    invoke  SendMessageW, [hLogList], LB_DELETESTRING, 0, 0     ; returns the remaining count
+@@:
     dec     eax
     js      .endProc
     invoke  SendMessageW, [hLogList], LB_SETTOPINDEX, eax, 0

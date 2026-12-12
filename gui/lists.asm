@@ -130,7 +130,8 @@ proc GetListItemData uses ebx, hList
     cmp     ebx, [frameCount]
     jae     .none
     imul    ebx, ebx, FRAME_ENTRY
-    mov     eax, [frames + ebx]
+    add     ebx, [framesData]
+    mov     eax, [ebx]
     ret
 .memory:
     cmp     ebx, MEM_ROWS
@@ -217,8 +218,8 @@ proc FormatCodeCell uses ebx esi edi, row, col, pOut
     mov     eax, [col]
     test    eax, eax
     jz      .marker
-    dec     eax
-    jnz     .notAddress
+    cmp     eax, 1
+    jne     .notAddress
     mov     eax, [esi + CE_EPOCH]
     cmp     eax, [memEpoch]
     je      @F
@@ -227,8 +228,33 @@ proc FormatCodeCell uses ebx esi edi, row, col, pOut
     cinvoke wsprintfW, edi, addrFormat, [esi + CE_ADDR]
     jmp     .endProc
 
+.marker:
+    mov     ebx, [esi + CE_ADDR]
+    invoke  DbgIsBreakpoint, [dbgSession], ebx
+    xor     ecx, ecx
+    test    eax, eax
+    jz      @F
+    mov     ecx, 2
+@@:
+    cmp     ebx, [curEip]
+    jne     @F
+    or      ecx, 1
+@@:
+    test    ecx, 1
+    jz      @F
+    mov     word [edi], 27A4h               ; current instruction
+    add     edi, 2
+@@:
+    test    ecx, 2
+    jz      @F
+    mov     word [edi], 25CFh               ; breakpoint
+    add     edi, 2
+@@:
+    mov     word [edi], 0
+    jmp     .endProc
+
 .notAddress:
-    cmp     eax, 1
+    cmp     eax, 2
     jne     .text
     mov     ebx, [esi + CE_LEN]
     cmp     ebx, 8
@@ -246,39 +272,21 @@ proc FormatCodeCell uses ebx esi edi, row, col, pOut
     mov     word [eax - 2], 0
     jmp     .endProc
 
-.marker:
-    invoke  DbgIsBreakpoint, [dbgSession], [esi + CE_ADDR]
-    mov     ecx, eax
-    mov     eax, [esi + CE_ADDR]
-    cmp     eax, [curEip]
-    jne     @F
-    mov     word [edi], '>'
-    add     edi, 2
-@@:
-    test    ecx, ecx
-    jz      @F
-    mov     word [edi], '*'
-    add     edi, 2
-@@:
-    mov     word [edi], 0
-    jmp     .endProc
-
 .text:
     lea     esi, [esi + CE_TEXT]
-    mov     ecx, 63
+    mov     ecx, CE_TEXT_CHARS
 .copy:
-    mov     ax, [esi]
-    test    ax, ax
+    movzx   eax, byte [esi]
+    test    eax, eax
     jz      .copied
     mov     [edi], ax
-    add     esi, 2
+    inc     esi
     add     edi, 2
     dec     ecx
     jnz     .copy
 .copied:
     mov     word [edi], 0
 
-    
 .endProc:
     xor     eax, eax
     ret
@@ -358,7 +366,7 @@ proc FormatStackCell uses ebx esi edi, row, col, pOut
     cmp     ebx, [frameCount]
     jae     .endProc
     imul    esi, ebx, FRAME_ENTRY
-    add     esi, frames
+    add     esi, [framesData]
     mov     eax, [col]
     test    eax, eax
     jz      .frameBase
@@ -387,7 +395,7 @@ proc FrameAnnotation uses ebx esi edi, slotAddr, pOut
     cmp     ebx, [frameCount]
     jae     .endProc
     imul    esi, ebx, FRAME_ENTRY
-    add     esi, frames
+    add     esi, [framesData]
     mov     eax, [slotAddr]
     cmp     [esi + 8], eax
     je      .base
@@ -478,16 +486,11 @@ proc HandleListNotify uses ebx esi edi, pHdr
 .customDraw:
     cmp     ebx, IDC_DISASM_LIST
     jne     .done
-    mov     dword [esi + 52], 000000FFh
-    mov     eax, CDRF_NEWFONT
-    jmp     .ret
     mov     ecx, [esi + 12]
     mov     eax, CDRF_NOTIFYITEMDRAW
     cmp     ecx, CDDS_PREPAINT
     je      .ret
     cmp     ecx, CDDS_ITEMPREPAINT
-    je      .ret
-    cmp     ecx, CDDS_SUBITEMPREPAINT
     jne     .done
     test    dword [esi + 40], CDIS_SELECTED
     jnz     .done
@@ -516,7 +519,6 @@ proc HandleListNotify uses ebx esi edi, pHdr
     mov     [esi + 52], ecx
     mov     eax, CDRF_NEWFONT
     jmp     .ret
-
 
 .cacheHint:
     mov     ecx, [esi + 12]

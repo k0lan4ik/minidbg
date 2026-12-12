@@ -94,6 +94,7 @@ VIEW_COUNT              = 5
 VIEW_ENTRY_SIZE         = 12
 
 REG_COUNT               = 16
+LOG_LIMIT               = 5000          ; older log lines are deleted
 
 ;  list views 
 LVX_EX_STYLE            = 010020h       ; FULLROWSELECT + DOUBLEBUFFER
@@ -126,7 +127,6 @@ TTN_GETDISPINFOW_CODE   = 0FFFFFDEEh
 
 CDDS_PREPAINT           = 1
 CDDS_ITEMPREPAINT       = 10001h
-CDDS_SUBITEMPREPAINT    = 30001h
 CDIS_SELECTED           = 1
 CDRF_NEWFONT            = 2
 CDRF_NOTIFYITEMDRAW     = 20h
@@ -152,9 +152,10 @@ CE_LEN                  = 4
 CE_BYTES                = 8
 CE_EPOCH                = 24
 CE_TEXT                 = 28
-CE_SIZE                 = 156
+CE_TEXT_CHARS           = 63            ; text is stored as bytes, 0-terminated
+CE_SIZE                 = 92
 
-CODE_CACHE_LINES        = 8192
+CODE_CACHE_LINES        = 8192          ; upper limit, memory is allocated on demand
 STAGE_LINES             = 260
 CODE_CHUNK              = 512
 CODE_INIT_LINES         = 300
@@ -174,10 +175,11 @@ MEM_EDGE_ROWS           = 16
 STACK_BYTES             = 4096
 
 ;  call frames and modules 
-FRAME_MAX               = 64
+FRAME_LIMIT             = 16384
+BUF_MIN_CAP             = 16
 FRAME_ENTRY             = 12
 STACK_WALK_LIMIT        = 400000h
-MOD_MAX                 = 64
+MOD_LIMIT               = 4096
 MOD_SIZE                = 56
 
 PE_HEADER_READ          = 1024
