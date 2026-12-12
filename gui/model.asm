@@ -1,3 +1,5 @@
+;  Model memory 
+
 proc ModelInit uses ebx
     invoke  GetProcessHeap
     mov     ebx, eax
@@ -40,94 +42,30 @@ proc ModelInit uses ebx
     ret
 endp
 
-
-proc ResetModel
-    mov     [codeCount], 0
-    mov     [extUpFailed], 0
-    mov     [extPending], 0
-    mov     [stackRows], 0
+proc ResetModel uses esi
+    xor     esi, esi
+    mov     [codeCount], esi
+    mov     [extUpFailed], esi
+    mov     [extPending], esi
+    mov     [stackRows], esi
+    mov     [frameCount], esi
     inc     dword [memEpoch]
-    invoke  SendMessageW, [hDisasmList], LVX_SETITEMCOUNT, 0, 0
-    invoke  SendMessageW, [hMemoryList], LVX_SETITEMCOUNT, 0, 0
-    invoke  SendMessageW, [hStackList], LVX_SETITEMCOUNT, 0, 0
-    xor     eax, eax
+    invoke  SendMessageW, [hDisasmList], LVX_SETITEMCOUNT, esi, esi
+    invoke  SendMessageW, [hMemoryList], LVX_SETITEMCOUNT, esi, esi
+    invoke  SendMessageW, [hStackList], LVX_SETITEMCOUNT, esi, esi
+    mov     eax, esi
     ret
 endp
 
-
-proc InitListView uses edi, hList, colWidth
-    local col[8]:DWORD
-
-    invoke  SendMessageW, [hList], LVX_SETEXTSTYLE, 0, LVX_EX_STYLE
-    lea     edi, [col]
-    mov     ecx, 8
-    xor     eax, eax
-    cld
-    rep     stosd
-    mov     dword [col], 2
-    mov     eax, [colWidth]
-    mov     [col + 8], eax
-    lea     eax, [col]
-    invoke  SendMessageW, [hList], LVX_INSERTCOLUMNW, 0, eax
-    xor     eax, eax
+proc ReadDword, address, pValue
+    invoke  DbgReadMemory, [dbgSession], [address], [pValue], 4
+    cmp     eax, 4
+    sete    al
+    movzx   eax, al
     ret
 endp
 
-
-proc ListSelect uses edi, hList, idx
-    local item[12]:DWORD
-
-    lea     edi, [item]
-    mov     ecx, 12
-    xor     eax, eax
-    cld
-    rep     stosd
-
-    mov     dword [item + 16], LVX_SELECTED
-    lea     eax, [item]
-    invoke  SendMessageW, [hList], LVX_SETITEMSTATE, -1, eax
-
-    cmp     [idx], 0
-    jl      .endProc
-    mov     dword [item + 12], LVX_SELECTED + LVX_FOCUSED
-    mov     dword [item + 16], LVX_SELECTED + LVX_FOCUSED
-    lea     eax, [item]
-    invoke  SendMessageW, [hList], LVX_SETITEMSTATE, [idx], eax
-
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc ListSetTop uses ebx esi, hList, idx
-    invoke  SendMessageW, [hList], LVX_GETITEMCOUNT, 0, 0
-    test    eax, eax
-    jz      .endProc
-    mov     esi, eax
-
-    mov     eax, [idx]
-    cmp     eax, esi
-    jb      @F
-    lea     eax, [esi - 1]
-    mov     [idx], eax
-@@:
-    invoke  SendMessageW, [hList], LVX_GETCOUNTPERPAGE, 0, 0
-    mov     ebx, [idx]
-    add     ebx, eax
-    dec     ebx
-    cmp     ebx, esi
-    jb      @F
-    lea     ebx, [esi - 1]
-@@:
-    invoke  SendMessageW, [hList], LVX_ENSUREVISIBLE, ebx, FALSE
-    invoke  SendMessageW, [hList], LVX_ENSUREVISIBLE, [idx], FALSE
-
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
+;  Instruction decoding 
 
 proc DecodeInsn uses ebx esi edi, pCode, avail, pText
     mov     edi, [pText]
@@ -156,7 +94,6 @@ proc DecodeInsn uses ebx esi edi, pCode, avail, pText
     ret
 endp
 
-
 proc DecodeLen, pCode, avail
     local text[64]:WORD
 
@@ -164,7 +101,6 @@ proc DecodeLen, pCode, avail
     stdcall DecodeInsn, [pCode], [avail], eax
     ret
 endp
-
 
 proc FindBackBase uses ebx esi edi, target
     local buf[BACK_BYTES + 48]:BYTE
@@ -263,7 +199,6 @@ proc FindBackBase uses ebx esi edi, target
     xor     eax, eax
     ret
 endp
-
 
 proc DecodeRegion uses ebx esi edi, startAddr, stopAddr, maxLines, pDest
     local chunk[CODE_CHUNK + 48]:BYTE
@@ -381,6 +316,7 @@ proc DecodeRegion uses ebx esi edi, startAddr, stopAddr, maxLines, pDest
     ret
 endp
 
+;  Disassembly cache 
 
 proc CodeFindIndex uses esi, address
     mov     esi, [codeCache]
@@ -403,7 +339,6 @@ proc CodeFindIndex uses esi, address
     ret
 endp
 
-
 proc CodeRebuild, address
     mov     [codeCount], 0
     mov     [extUpFailed], 0
@@ -416,7 +351,6 @@ proc CodeRebuild, address
     xor     eax, eax
     ret
 endp
-
 
 proc CodeExtendUp uses ebx esi edi
     local k:DWORD
@@ -467,7 +401,6 @@ proc CodeExtendUp uses ebx esi edi
     ret
 endp
 
-
 proc CodeExtendDown
     cmp     [codeCount], 0
     je      .none
@@ -498,6 +431,36 @@ proc CodeExtendDown
     ret
 endp
 
+proc CodeVerifyEntry uses ebx esi edi, pEntry
+    local cur[16]:BYTE
+
+    mov     esi, [pEntry]
+    mov     eax, [memEpoch]
+    mov     [esi + CE_EPOCH], eax
+
+    lea     edi, [cur]
+    invoke  DbgReadMemory, [dbgSession], [esi + CE_ADDR], edi, [esi + CE_LEN]
+    cmp     eax, [esi + CE_LEN]
+    jne     .changed
+
+    mov     ecx, [esi + CE_LEN]
+    lea     esi, [esi + CE_BYTES]
+    cld
+    repe    cmpsb
+    je      .same
+
+.changed:
+    test    dword [extPending], PENDING_REBUILD
+    jnz     .same
+    or      dword [extPending], PENDING_REBUILD
+    invoke  PostMessageW, [hMainWnd], WM_DBG_REBUILD, 0, 0
+
+.same:
+    xor     eax, eax
+    ret
+endp
+
+;  Disassembly view 
 
 proc DisasmShowAt uses ebx esi, address, ctx
     stdcall CodeFindIndex, [address]
@@ -541,11 +504,10 @@ proc DisasmShowAt uses ebx esi, address, ctx
     ret
 endp
 
-
 proc DisasmExtendUp uses ebx esi
     local selAddr:DWORD
 
-    and     dword [extPending], 0FFFFFFFEh
+    and     dword [extPending], not PENDING_UP
     cmp     [curUiState], DBG_UI_PAUSED
     jne     .endProc
     cmp     [codeCount], 0
@@ -584,9 +546,8 @@ proc DisasmExtendUp uses ebx esi
     ret
 endp
 
-
 proc DisasmExtendDown uses ebx
-    and     dword [extPending], 0FFFFFFFDh
+    and     dword [extPending], not PENDING_DOWN
     cmp     [curUiState], DBG_UI_PAUSED
     jne     .endProc
     cmp     [codeCount], 0
@@ -622,25 +583,41 @@ proc DisasmExtendDown uses ebx
     ret
 endp
 
+proc DisasmRebuildView uses ebx esi
+    local selAddr:DWORD
 
-proc MemoryShow uses ebx esi, address
-    mov     ebx, [address]
-    cmp     ebx, MEM_PRE_BYTES
-    jb      @F
-    sub     ebx, MEM_PRE_BYTES
-@@:
-    mov     [memCacheBase], ebx
-    mov     esi, [address]
-    sub     esi, ebx
-    shr     esi, 4
-    inc     dword [memEpoch]
-    invoke  SendMessageW, [hMemoryList], LVX_SETITEMCOUNT, MEM_ROWS, 0
-    stdcall ListSetTop, [hMemoryList], esi
-    invoke  InvalidateRect, [hMemoryList], NULL, FALSE
+    and     dword [extPending], not PENDING_REBUILD
+    cmp     [curUiState], DBG_UI_PAUSED
+    jne     .endProc
+    cmp     [codeCount], 0
+    je      .endProc
+
+    invoke  SendMessageW, [hDisasmList], LVX_GETTOPINDEX, 0, 0
+    cmp     eax, [codeCount]
+    jae     .endProc
+    imul    ebx, eax, CE_SIZE
+    add     ebx, [codeCache]
+    mov     ebx, [ebx + CE_ADDR]
+
+    stdcall GetListItemData, [hDisasmList]
+    mov     [selAddr], eax
+
+    mov     [codeCount], 0
+    stdcall DisasmShowAt, ebx, 0
+
+    cmp     [selAddr], 0
+    je      .endProc
+    stdcall CodeFindIndex, [selAddr]
+    cmp     eax, -1
+    je      .endProc
+    stdcall ListSelect, [hDisasmList], eax
+
+.endProc:
     xor     eax, eax
     ret
 endp
 
+;  Memory view 
 
 proc MemEnsureChunk uses ebx esi, chunkIndex
     mov     ebx, [chunkIndex]
@@ -671,9 +648,26 @@ proc MemEnsureChunk uses ebx esi, chunkIndex
     ret
 endp
 
+proc MemoryShow uses ebx esi, address
+    mov     ebx, [address]
+    cmp     ebx, MEM_PRE_BYTES
+    jb      @F
+    sub     ebx, MEM_PRE_BYTES
+@@:
+    mov     [memCacheBase], ebx
+    mov     esi, [address]
+    sub     esi, ebx
+    shr     esi, 4
+    inc     dword [memEpoch]
+    invoke  SendMessageW, [hMemoryList], LVX_SETITEMCOUNT, MEM_ROWS, 0
+    stdcall ListSetTop, [hMemoryList], esi
+    invoke  InvalidateRect, [hMemoryList], NULL, FALSE
+    xor     eax, eax
+    ret
+endp
 
 proc MemoryMaybeRecenter uses ebx esi
-    and     dword [extPending], 0FFFFFFFBh
+    and     dword [extPending], not PENDING_MEM
     cmp     [curUiState], DBG_UI_PAUSED
     jne     .endProc
     invoke  SendMessageW, [hMemoryList], LVX_GETITEMCOUNT, 0, 0
@@ -705,6 +699,7 @@ proc MemoryMaybeRecenter uses ebx esi
     ret
 endp
 
+;  Stack and call frames 
 
 proc StackLoad uses ebx, espValue
     mov     eax, [espValue]
@@ -730,100 +725,6 @@ proc StackLoad uses ebx, espValue
     xor     eax, eax
     ret
 endp
-
-
-proc FormatStackRow uses ebx esi edi, idx, pOut
-    local ann[96]:WORD
-
-    cmp     [stackMode], 0
-    je      .raw
-    stdcall FormatFrameRow, [idx], [pOut]
-    jmp     .done
-
-.raw:
-    mov     edi, [pOut]
-    mov     word [edi], 0
-    mov     ebx, [idx]
-    cmp     ebx, [stackRows]
-    jae     .done
-    mov     esi, [stackBase]
-    lea     esi, [esi + ebx * 4]
-    lea     ecx, [ann]
-    stdcall FrameAnnotation, esi, ecx
-    mov     eax, [stackData]
-    mov     edx, [eax + ebx * 4]
-    lea     ecx, [ann]
-    cinvoke wsprintfW, edi, stackFormat, esi, edx, ecx
-
-.done:
-    xor     eax, eax
-    ret
-endp
-
-
-proc FormatFrameRow uses ebx esi edi, idx, pOut
-    local loc[48]:WORD
-
-    mov     edi, [pOut]
-    mov     word [edi], 0
-    mov     ebx, [idx]
-    cmp     ebx, [frameCount]
-    jae     .endProc
-    imul    esi, ebx, 12
-    add     esi, frames
-    lea     eax, [loc]
-    stdcall FormatLocation, [esi], eax
-    lea     eax, [loc]
-    cinvoke wsprintfW, edi, frameFormat, ebx, [esi], [esi + 8], eax
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc FrameAnnotation uses ebx esi edi, slotAddr, pOut
-    local loc[48]:WORD
-
-    mov     edi, [pOut]
-    mov     word [edi], 0
-    xor     ebx, ebx
-.next:
-    cmp     ebx, [frameCount]
-    jae     .endProc
-    imul    esi, ebx, 12
-    add     esi, frames
-    mov     eax, [slotAddr]
-    cmp     [esi + 8], eax
-    je      .base
-    test    ebx, ebx
-    jz      .skip
-    cmp     [esi + 4], eax
-    jne     .skip
-    lea     eax, [loc]
-    stdcall FormatLocation, [esi], eax
-    lea     eax, [loc]
-    cinvoke wsprintfW, edi, annRet, ebx, eax
-    jmp     .endProc
-.base:
-    cinvoke wsprintfW, edi, annBase, ebx
-    jmp     .endProc
-.skip:
-    inc     ebx
-    jmp     .next
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc ReadDword, address, pValue
-    invoke  DbgReadMemory, [dbgSession], [address], [pValue], 4
-    cmp     eax, 4
-    sete    al
-    movzx   eax, al
-    ret
-endp
-
 
 proc BuildFrames uses ebx esi edi, pRegs
     local code[4]:BYTE
@@ -912,7 +813,7 @@ proc BuildFrames uses ebx esi edi, pRegs
     test    eax, eax
     jz      .done
 
-    imul    edi, [frameCount], 12
+    imul    edi, [frameCount], FRAME_ENTRY
     add     edi, frames
     mov     [edi], eax
     mov     eax, [slot]
@@ -949,13 +850,13 @@ proc BuildFrames uses ebx esi edi, pRegs
     ret
 endp
 
+;  Modules 
 
 proc ModulesStart, pPath
     mov     [moduleCount], 0
     stdcall ModuleAdd, 0, [pPath]
     ret
 endp
-
 
 proc ModuleAdd uses ebx esi edi, base, pPath
     mov     eax, [moduleCount]
@@ -1002,7 +903,6 @@ proc ModuleAdd uses ebx esi edi, base, pPath
     ret
 endp
 
-
 proc ModuleRemove uses esi edi, base
     mov     esi, modules
     xor     edx, edx
@@ -1032,7 +932,6 @@ proc ModuleRemove uses esi edi, base
     ret
 endp
 
-
 proc ModuleLoadSize uses ebx esi edi, pEntry
     local hdr[256]:DWORD
 
@@ -1059,7 +958,6 @@ proc ModuleLoadSize uses ebx esi edi, pEntry
     xor     eax, eax
     ret
 endp
-
 
 proc ModuleFind uses ebx esi, address
     xor     ebx, ebx
@@ -1097,7 +995,6 @@ proc ModuleFind uses ebx esi, address
     ret
 endp
 
-
 proc FormatLocation uses ebx, pc, pOut
     stdcall ModuleFind, [pc]
     test    eax, eax
@@ -1110,307 +1007,6 @@ proc FormatLocation uses ebx, pc, pOut
     jmp     .endProc
 .none:
     cinvoke wsprintfW, [pOut], unknownLoc
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc ToggleStackMode
-    xor     dword [stackMode], 1
-    stdcall UpdateViewMenu, [hMainWnd]
-    cmp     [curUiState], DBG_UI_PAUSED
-    jne     .endProc
-    mov     eax, [stackRows]
-    cmp     [stackMode], 0
-    je      @F
-    mov     eax, [frameCount]
-@@:
-    invoke  SendMessageW, [hStackList], LVX_SETITEMCOUNT, eax, 0
-    invoke  InvalidateRect, [hStackList], NULL, FALSE
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc FormatMemRow uses ebx esi edi, idx, pOut
-    mov     edi, [pOut]
-    mov     word [edi], 0
-    mov     ebx, [idx]
-    cmp     ebx, MEM_ROWS
-    jae     .endProc
-    shl     ebx, 4
-    mov     eax, [memCacheBase]
-    add     eax, ebx
-    cinvoke wsprintfW, edi, dumpAddrFormat, eax
-    lea     edi, [edi + eax * 2]
-
-    mov     eax, ebx
-    shr     eax, 8
-    stdcall MemEnsureChunk, eax
-    test    eax, eax
-    jnz     .ok
-    mov     dword [edi], 003F003Fh
-    mov     word [edi + 4], 0
-    jmp     .endProc
-
-.ok:
-    mov     esi, [memData]
-    add     esi, ebx
-    stdcall HexBytes, edi, esi, 16
-    mov     edi, eax
-    mov     word [edi], ' '
-    add     edi, 2
-    stdcall AsciiBytes, edi, esi, 16
-    mov     word [eax], 0
-
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc FormatCodeRow uses ebx esi edi, idx, pOut
-    mov     edi, [pOut]
-    mov     word [edi], 0
-    mov     eax, [idx]
-    cmp     eax, [codeCount]
-    jae     .endProc
-    imul    esi, eax, CE_SIZE
-    add     esi, [codeCache]
-    mov     eax, [esi + CE_EPOCH]
-    cmp     eax, [memEpoch]
-    je      @F
-    stdcall CodeVerifyEntry, esi
-@@:
-
-    invoke  DbgIsBreakpoint, [dbgSession], [esi + CE_ADDR]
-    mov     ebx, eax
-    xor     edx, edx
-    mov     ecx, [esi + CE_ADDR]
-    cmp     ecx, [curEip]
-    jne     @F
-    mov     edx, 2
-@@:
-    test    ebx, ebx
-    jz      @F
-    inc     edx
-@@:
-    mov     edx, [codeFormatTable + edx * 4]
-    cinvoke wsprintfW, edi, edx, [esi + CE_ADDR]
-    lea     edi, [edi + eax * 2]
-
-    mov     ebx, [esi + CE_LEN]
-    cmp     ebx, 8
-    jbe     @F
-    mov     ebx, 8
-@@:
-    lea     eax, [esi + CE_BYTES]
-    stdcall HexBytes, edi, eax, ebx
-    mov     edi, eax
-
-    mov     ecx, 8
-    sub     ecx, ebx
-    lea     ecx, [ecx + ecx * 2]
-    mov     eax, ' '
-.pad:
-    test    ecx, ecx
-    jz      .padDone
-    mov     [edi], ax
-    add     edi, 2
-    dec     ecx
-    jmp     .pad
-.padDone:
-
-    lea     esi, [esi + CE_TEXT]
-    mov     ecx, 63
-.copy:
-    mov     ax, [esi]
-    test    ax, ax
-    jz      .copied
-    mov     [edi], ax
-    add     esi, 2
-    add     edi, 2
-    dec     ecx
-    jnz     .copy
-.copied:
-    mov     word [edi], 0
-
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc HandleListNotify uses ebx esi edi, pHdr
-    local line[200]:WORD
-
-    mov     esi, [pHdr]
-    mov     ebx, [esi + 4]
-    mov     eax, [esi + 8]
-    cmp     eax, LVX_NOTIFY_GETDISPINFOW
-    je      .dispInfo
-    cmp     eax, LVX_NOTIFY_CACHEHINT
-    je      .cacheHint
-    cmp     eax, LVX_NOTIFY_DBLCLK
-    jne     .endProc
-    cmp     ebx, IDC_DISASM_LIST
-    jne     .endProc
-    stdcall ToggleBreakpointAtSelection
-    jmp     .endProc
-
-.dispInfo:
-    test    dword [esi + 12], 1
-    jz      .endProc
-    cmp     dword [esi + 20], 0
-    jne     .endProc
-    lea     edi, [line]
-    mov     eax, [esi + 16]
-    cmp     ebx, IDC_DISASM_LIST
-    je      .rowCode
-    cmp     ebx, IDC_MEMORY_LIST
-    je      .rowMemory
-    cmp     ebx, IDC_STACK_LIST
-    jne     .endProc
-    stdcall FormatStackRow, eax, edi
-    jmp     .copyOut
-.rowCode:
-    stdcall FormatCodeRow, eax, edi
-    jmp     .copyOut
-.rowMemory:
-    stdcall FormatMemRow, eax, edi
-
-.copyOut:
-    mov     edx, [esi + 32]
-    mov     ecx, [esi + 36]
-    test    edx, edx
-    jz      .endProc
-    test    ecx, ecx
-    jz      .endProc
-    dec     ecx
-    lea     edi, [line]
-.copyLoop:
-    mov     ax, [edi]
-    test    ax, ax
-    jz      .copyEnd
-    test    ecx, ecx
-    jz      .copyEnd
-    mov     [edx], ax
-    add     edi, 2
-    add     edx, 2
-    dec     ecx
-    jmp     .copyLoop
-.copyEnd:
-    mov     word [edx], 0
-    jmp     .endProc
-
-.cacheHint:
-    mov     ecx, [esi + 12]
-    mov     edx, [esi + 16]
-    cmp     ebx, IDC_DISASM_LIST
-    je      .hintCode
-    cmp     ebx, IDC_MEMORY_LIST
-    jne     .endProc
-    cmp     ecx, MEM_EDGE_ROWS
-    jb      .hintMemory
-    lea     eax, [edx + MEM_EDGE_ROWS]
-    cmp     eax, MEM_ROWS
-    jb      .endProc
-.hintMemory:
-    test    dword [extPending], 4
-    jnz     .endProc
-    or      dword [extPending], 4
-    invoke  PostMessageW, [hMainWnd], WM_DBG_MEM, 0, 0
-    jmp     .endProc
-
-.hintCode:
-    cmp     ecx, EXTEND_MARGIN
-    jae     .hintDown
-    cmp     [extUpFailed], 0
-    jne     .hintDown
-    test    dword [extPending], 1
-    jnz     .hintDown
-    or      dword [extPending], 1
-    push    edx
-    invoke  PostMessageW, [hMainWnd], WM_DBG_UP, 0, 0
-    pop     edx
-.hintDown:
-    mov     eax, [codeCount]
-    cmp     eax, EXTEND_MARGIN
-    jbe     .endProc
-    sub     eax, EXTEND_MARGIN
-    cmp     edx, eax
-    jb      .endProc
-    test    dword [extPending], 2
-    jnz     .endProc
-    or      dword [extPending], 2
-    invoke  PostMessageW, [hMainWnd], WM_DBG_DOWN, 0, 0
-
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-proc CodeVerifyEntry uses ebx esi edi, pEntry
-    local cur[16]:BYTE
-
-    mov     esi, [pEntry]
-    mov     eax, [memEpoch]
-    mov     [esi + CE_EPOCH], eax
-
-    lea     edi, [cur]
-    invoke  DbgReadMemory, [dbgSession], [esi + CE_ADDR], edi, [esi + CE_LEN]
-    cmp     eax, [esi + CE_LEN]
-    jne     .changed
-
-    mov     ecx, [esi + CE_LEN]
-    lea     esi, [esi + CE_BYTES]
-    cld
-    repe    cmpsb
-    je      .same
-
-.changed:
-    test    dword [extPending], 8
-    jnz     .same
-    or      dword [extPending], 8
-    invoke  PostMessageW, [hMainWnd], WM_DBG_REBUILD, 0, 0
-
-.same:
-    xor     eax, eax
-    ret
-endp
-
-
-proc DisasmRebuildView uses ebx esi
-    local selAddr:DWORD
-
-    and     dword [extPending], 0FFFFFFF7h
-    cmp     [curUiState], DBG_UI_PAUSED
-    jne     .endProc
-    cmp     [codeCount], 0
-    je      .endProc
-
-    invoke  SendMessageW, [hDisasmList], LVX_GETTOPINDEX, 0, 0
-    cmp     eax, [codeCount]
-    jae     .endProc
-    imul    ebx, eax, CE_SIZE
-    add     ebx, [codeCache]
-    mov     ebx, [ebx + CE_ADDR]
-
-    stdcall GetListItemData, [hDisasmList]
-    mov     [selAddr], eax
-
-    mov     [codeCount], 0
-    stdcall DisasmShowAt, ebx, 0
-
-    cmp     [selAddr], 0
-    je      .endProc
-    stdcall CodeFindIndex, [selAddr]
-    cmp     eax, -1
-    je      .endProc
-    stdcall ListSelect, [hDisasmList], eax
-
 .endProc:
     xor     eax, eax
     ret

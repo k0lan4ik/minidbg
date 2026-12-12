@@ -1,18 +1,12 @@
-buttonClass     du 'BUTTON', 0
+;  window classes 
 listBoxClass    du 'LISTBOX', 0
+listViewClass   du 'SysListView32', 0
 statusBarClass  du 'msctls_statusbar32', 0
-
-readyText       du 'Ready', 0
-runningText     du 'Running', 0
-pausedText      du 'Paused', 0
-
-exeFilter       du 'Executable files (*.exe)', 0, '*.exe', 0, \
-                   'All files (*.*)', 0, '*.*', 0, 0
-
-icc INITCOMMONCONTROLSEX sizeof.INITCOMMONCONTROLSEX, 5
-
 toolbarClass    du 'ToolbarWindow32', 0
 
+icc INITCOMMONCONTROLSEX sizeof.INITCOMMONCONTROLSEX, 5                  ; ICC_BAR_CLASSES + ICC_LISTVIEW_CLASSES
+
+;  toolbar 
 toolbarButtons:
     tbbtn 0, IDM_DEBUG_START,    TBX_BUTTON
     tbbtn 0, 0,                  TBX_SEP
@@ -55,27 +49,38 @@ tipTable dd IDM_DEBUG_START,    tipStart, \
             IDM_DEBUG_STOP,     tipStop, \
             0, 0
 
-hToolbar        dd 0
-hToolbarImages  dd 0
+;  commands (menu, toolbar and accelerators) 
+commandTable dd IDM_DEBUG_START,    ActionOpen, \
+                IDM_FILE_OPEN,      ActionOpen, \
+                IDM_DEBUG_CONTINUE, ActionContinue, \
+                IDM_DEBUG_PAUSE,    ActionPause, \
+                IDM_DEBUG_STEP,     ActionStep, \
+                IDM_DEBUG_STEPOVER, StepOverAction, \
+                IDM_DEBUG_RUNTO,    RunToCursorAction, \
+                IDM_DEBUG_TOGGLEBP, ToggleBreakpointAtSelection, \
+                IDM_DEBUG_STOP,     ActionStop, \
+                IDM_FILE_EXIT,      ActionExit, \
+                IDM_HELP_ABOUT,     ActionAbout, \
+                IDM_GOTO_ADDR,      ActionGotoAddress, \
+                IDM_GOTO_DATA,      GotoDataSection, \
+                IDM_GOTO_ESP,       GotoStack, \
+                IDM_DISASM_EIP,     GotoDisasmEip, \
+                IDM_DISASM_HERE,    ActionDisasmHere, \
+                IDM_STACK_DISASM,   ActionStackDisasm, \
+                IDM_STACK_MEMORY,   ActionStackMemory, \
+                IDM_VIEW_FRAMES,    ToggleStackMode, \
+                0, 0
 
-hDisasmList        dd 0
-hRegistersList     dd 0
-hMemoryList        dd 0
-hStackList         dd 0
-hLogList           dd 0
-hStatusBar         dd 0
+;  status bar, dialogs, about 
+readyText       du 'Ready', 0
+runningText     du 'Running', 0
+pausedText      du 'Paused', 0
 
-viewDisasm      dd 1
-viewRegisters   dd 1
-viewMemory      dd 1
-viewStack       dd 1
-viewLog         dd 1
+exeFilter       du 'Executable files (*.exe)', 0, '*.exe', 0, \
+                   'All files (*.*)', 0, '*.*', 0, 0
 
-viewTable dd IDM_VIEW_DISASSEMBLY, viewDisasm,    hDisasmList, \
-             IDM_VIEW_REGISTERS,   viewRegisters, hRegistersList, \
-             IDM_VIEW_MEMORY,      viewMemory,    hMemoryList, \
-             IDM_VIEW_STACK,       viewStack,     hStackList, \
-             IDM_VIEW_LOG,         viewLog,       hLogList
+errorStartText      du 'Failed to start debugging', 0
+invalidAddressText  du 'Invalid address. Enter up to 8 hex digits.', 0
 
 aboutTitle      du 'About MiniDbg', 0
 aboutText       du 'MiniDbg', 13, 10, \
@@ -86,7 +91,7 @@ aboutText       du 'MiniDbg', 13, 10, \
                    'F8  Step over', 13, 10, \
                    'F9  Continue', 0
 
-errorStartText        du 'Failed to start debugging', 0
+;  event log 
 startFormat           du 'Start: start %s. PID %u, main thread %u', 0
 pauseFormat           du 'Pause: %s, PID %u, address 0x%08X', 0
 resumeContinueFormat  du 'Resume: continue', 0
@@ -94,8 +99,6 @@ resumeStepFormat      du 'Resume: step', 0
 exitFormat            du 'Exit: code %u', 0
 errorFormat           du 'Error: status %u, Win32 %u: %s', 0
 errorShortFormat      du 'Error: status %u, Win32 %u', 0
-emptyText             du 0
-
 loadDllFormat         du 'Module loaded: %s at 0x%08X', 0
 unloadDllFormat       du 'Module unloaded: 0x%08X', 0
 createThreadFormat    du 'Thread created: TID %u, start 0x%08X', 0
@@ -103,6 +106,7 @@ exitThreadFormat      du 'Thread exited: TID %u, code %u', 0
 debugStringFormat     du 'Debug string: %s', 0
 exceptionFormat       du 'Exception 0x%08X at 0x%08X, TID %u', 0
 logUnknownFormat      du 'Log: unknown type %u', 0
+emptyText             du 0
 
 reasonUnknown     du 'unknown', 0
 reasonInitial     du 'initial breakpoint', 0
@@ -116,30 +120,11 @@ pauseReasonTable  dd reasonUnknown, reasonInitial, reasonManual, \
                      reasonStep, reasonBreakpoint, reasonException, \
                      reasonTemp
 
-codeFormatNone    du '   %08X  ', 0
-codeFormatBp      du ' * %08X  ', 0
-codeFormatCur     du '>  %08X  ', 0
-codeFormatCurBp   du '>* %08X  ', 0
+zeroData          dd 0, 0, 0, 0
 
-codeFormatTable   dd codeFormatNone, codeFormatBp, codeFormatCur, codeFormatCurBp
-
+;  registers 
 regFormat         du '%s  %08X', 0
 flagsFormat       du 'FLAGS  %s', 0
-dumpAddrFormat    du '%08X  ', 0
-stackFormat     du '%08X  %08X  %s', 0
-
-frameCount      dd 0
-stackMode       dd 0
-moduleCount     dd 0
-frames          dd FRAME_MAX * 3 dup 0
-modules         dd MOD_MAX * MOD_SIZE / 4 dup 0
-
-frameFormat     du '#%u  %08X  EBP %08X  %s', 0
-locFormat       du '%s+0x%X', 0
-unknownLoc      du '?', 0
-annRet          du '<- return to #%u  %s', 0
-annBase         du '<- frame #%u base (saved EBP)', 0
-ctxFrames       du 'Toggle call stack view', 0
 
 regNameEax        du 'EAX', 0
 regNameEcx        du 'ECX', 0
@@ -175,38 +160,40 @@ regTable dd regNameEax,    DbgRegisters.rEax,    \
             regNameGs,     DbgRegisters.rGs,     \
             regNameSs,     DbgRegisters.rSs
 
-hexDigits         db '0123456789ABCDEF'
 flagBits          db 0, 2, 4, 6, 7, 8, 9, 10, 11
 flagChars         du 'CPAZSTIDO'
 
-curAddr           dd 0
-curInsnLen        dd 0
-curIsCall         dd 0
+;  list columns 
+hdrAddress      du 'Address', 0
+hdrHexDump      du 'Hex dump', 0
+hdrDisasm       du 'Disassembly', 0
+hdrAscii        du 'ASCII', 0
+hdrValue        du 'Value', 0
+hdrComment      du 'Comment', 0
+hdrFrame        du 'Frame (EBP)', 0
+hdrPc           du 'Address', 0
+hdrLocation     du 'Location', 0
+hdrMark         du ' ', 0
 
-splitRects          dd 12 dup 0
-dragIndex           dd -1
-rightColPref        dd 220
-upperPercent        dd 55
-logHeightPref       dd 110
-layoutListTop       dd 0
-layoutAvailable     dd 0
-layoutStatusHeight  dd 0
+columnsCode     dd 4, hdrMark, 28, hdrAddress, 90, hdrHexDump, 200, hdrDisasm, 540
+columnsMemory   dd 3, hdrAddress, 90, hdrHexDump, 400, hdrAscii, 160
+columnsStack    dd 3, hdrAddress, 120, hdrValue, 90, hdrComment, 520
 
-zeroData          dd 0, 0, 0, 0
+stackHeadersRaw     dd hdrAddress, hdrValue, hdrComment
+stackHeadersFrames  dd hdrFrame, hdrPc, hdrLocation
 
-memBase             dd 0
-memInit             dd 0
-gotoResult          dd 0
-curUiState          dd 0
-layoutHdwp          dd 0
-disasmBase          dd 0
-curEip              dd 0
-gotoTarget          dd 0
+;  cell formats 
+addrFormat      du '%08X', 0
+dbFormat        du 'db %02X', 0
+frameBaseFormat du '#%u  %08X', 0
+locFormat       du '%s+0x%X', 0
+unknownLoc      du '?', 0
+annRet          du '<- return to #%u  %s', 0
+annBase         du '<- frame #%u base (saved EBP)', 0
 
+hexDigits       db '0123456789ABCDEF'
 
-addrOnlyFormat      du '%08X', 0
-invalidAddressText  du 'Invalid address. Enter up to 8 hex digits.', 0
-
+;  context menus 
 ctxGotoAddr         du 'Go to address...', 9, 'Ctrl+G', 0
 ctxGotoData         du 'Go to .data section', 0
 ctxGotoEsp          du 'Go to ESP', 0
@@ -214,6 +201,7 @@ ctxGotoEip          du 'Go to EIP', 0
 ctxDisasmHere       du 'Disassemble here', 0
 ctxFollowDisasm     du 'Follow in disassembler', 0
 ctxFollowMemory     du 'Follow in memory', 0
+ctxFrames           du 'Toggle call stack view', 0
 ctxToggleBp         du 'Toggle breakpoint', 9, 'F2', 0
 ctxRunTo            du 'Run to cursor', 9, 'F4', 0
 ctxStepOver         du 'Step over', 9, 'F8', 0
@@ -235,20 +223,3 @@ stackMenuTable  dd IDM_STACK_DISASM,  ctxFollowDisasm, \
                    IDM_STACK_MEMORY,  ctxFollowMemory, \
                    IDM_VIEW_FRAMES,   ctxFrames, \
                    0, 0
-
-listViewClass   du 'SysListView32', 0
-dbFormat        du 'db %02X', 0
-
-codeCache       dd 0
-stageBuf        dd 0
-memData         dd 0
-chunkEpoch      dd 0
-chunkOk         dd 0
-stackData       dd 0
-codeCount       dd 0
-stackRows       dd 0
-stackBase       dd 0
-memCacheBase    dd 0
-memEpoch        dd 1
-extPending      dd 0
-extUpFailed     dd 0
