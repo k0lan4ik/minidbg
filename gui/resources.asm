@@ -1,21 +1,40 @@
     directory RT_MENU, menus, \
               RT_ACCELERATOR, accelerators, \
-              RT_DIALOG, dialogs
+              RT_DIALOG, dialogs, \
+              RT_BITMAP, bitmaps, \
+              RT_ICON, icons, \
+              RT_GROUP_ICON, groupIcons
 
 
     resource menus, \
-        IDR_MAIN_MENU, LANG_ENGLISH + SUBLANG_DEFAULT, main_menu
+        IDR_MAIN_MENU, LANG_ENGLISH + SUBLANG_DEFAULT, mainMenu
 
 
     resource accelerators, \
-        IDR_ACCEL, LANG_ENGLISH + SUBLANG_DEFAULT, main_accel
+        IDR_ACCEL, LANG_ENGLISH + SUBLANG_DEFAULT, mainAccel
 
 
     resource dialogs, \
-        IDD_GOTO, LANG_ENGLISH + SUBLANG_DEFAULT, goto_dialog
+        IDD_GOTO, LANG_ENGLISH + SUBLANG_DEFAULT, gotoDialog
 
 
-    accelerator main_accel, \
+    resource bitmaps, \
+        IDB_TOOLBAR, LANG_NEUTRAL, toolbarBmp
+
+
+    resource icons, \
+        1, LANG_NEUTRAL, iconData
+
+
+    resource groupIcons, \
+        IDI_MAIN, LANG_NEUTRAL, mainIcon
+
+
+    bitmap toolbarBmp, 'res/toolbar.bmp'
+    icon mainIcon, iconData, 'res/minidbg.ico'
+
+
+    accelerator mainAccel, \
         FVIRTKEY + FNOINVERT, VK_F2, IDM_DEBUG_TOGGLEBP, \
         FVIRTKEY + FNOINVERT, VK_F4, IDM_DEBUG_RUNTO, \
         FVIRTKEY + FNOINVERT, VK_F7, IDM_DEBUG_STEP, \
@@ -24,7 +43,7 @@
         FVIRTKEY + FNOINVERT + FCONTROL, 'G', IDM_GOTO_ADDR
 
 
-    dialog goto_dialog, 'Go to address', 0, 0, 190, 62, \
+    dialog gotoDialog, 'Go to address', 0, 0, 190, 62, \
            WS_CAPTION + WS_POPUP + WS_SYSMENU + DS_MODALFRAME + DS_CENTER
         dialogitem 'STATIC', 'Address (hex):', -1, 10, 10, 100, 8, WS_VISIBLE
         dialogitem 'EDIT', '', IDC_GOTO_EDIT, 10, 22, 170, 12, \
@@ -36,7 +55,7 @@
     enddialog
 
 
-    menu main_menu
+    menu mainMenu
         menuitem '&File', 0, MFR_POPUP
             menuitem '&Open...', IDM_FILE_OPEN, 0
             menuseparator

@@ -79,6 +79,11 @@ proc EntryPoint
     invoke  GetModuleHandleW, NULL
     mov     [wc.hInstance], eax
 
+    invoke  LoadIconW, [wc.hInstance], IDI_MAIN
+    mov     [wc.hIcon], eax
+    invoke  LoadImageW, [wc.hInstance], IDI_MAIN, 1, 16, 16, 0    ; IMAGE_ICON
+    mov     [wc.hIconSm], eax
+
     invoke  RegisterClassExW, wc
     test    eax, eax
     jz      .errorRegister
@@ -257,6 +262,8 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     je      .create
     cmp     [uMsg], WM_COMMAND
     je      .command
+    cmp     [uMsg], WM_NOTIFY        
+    je      .notify
     cmp     [uMsg], WM_CONTEXTMENU
     je      .contextMenu
     cmp     [uMsg], WM_SIZE
@@ -271,7 +278,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     je      .mouseMove
     cmp     [uMsg], WM_LBUTTONUP
     je      .lbuttonUp
-    cmp     [uMsg], 0215h               ; WM_CAPTURECHANGED
+    cmp     [uMsg], WM_CAPTURECHANGED      
     je      .captureChanged
     cmp     [uMsg], WM_DESTROY
     je      .destroy
@@ -311,45 +318,30 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     mov     eax, [wParam]
     and     eax, 0FFFFh
 
-    cmp     eax, IDC_START_BUTTON
-    je      .fileOpen
+
     cmp     eax, IDM_DEBUG_START
     je      .fileOpen
     cmp     eax, IDM_FILE_OPEN
     je      .fileOpen
 
-    cmp     eax, IDC_CONTINUE_BUTTON
-    je      .continueClicked
     cmp     eax, IDM_DEBUG_CONTINUE
     je      .continueClicked
 
-    cmp     eax, IDC_PAUSE_BUTTON
-    je      .pauseClicked
     cmp     eax, IDM_DEBUG_PAUSE
     je      .pauseClicked
 
-    cmp     eax, IDC_STEP_BUTTON
-    je      .stepClicked
     cmp     eax, IDM_DEBUG_STEP
     je      .stepClicked
 
-    cmp     eax, IDC_STEPOVER_BUTTON
-    je      .stepOverClicked
     cmp     eax, IDM_DEBUG_STEPOVER
     je      .stepOverClicked
 
-    cmp     eax, IDC_RUNTO_BUTTON
-    je      .runToClicked
     cmp     eax, IDM_DEBUG_RUNTO
     je      .runToClicked
 
-    cmp     eax, IDC_TOGGLEBP_BUTTON
-    je      .toggleBpClicked
     cmp     eax, IDM_DEBUG_TOGGLEBP
     je      .toggleBpClicked
 
-    cmp     eax, IDC_STOP_BUTTON
-    je      .stopClicked
     cmp     eax, IDM_DEBUG_STOP
     je      .stopClicked
 
@@ -500,6 +492,26 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     xor     eax, eax
     jmp     .endProc
 
+.notify:
+    mov     ecx, [lParam]
+    cmp     dword [ecx + 8], 0FFFFFDEEh        ; TTN_GETDISPINFOW
+    jne     @F
+    mov     eax, [ecx + 4]                     ; idFrom = command id
+    mov     edx, tipTable
+.tipLoop:
+    cmp     dword [edx], 0
+    je      @F
+    cmp     [edx], eax
+    je      .tipFound
+    add     edx, 8
+    jmp     .tipLoop
+.tipFound:
+    mov     eax, [edx + 4]
+    mov     [ecx + 12], eax                    ; NMTTDISPINFOW.lpszText
+@@:
+    xor     eax, eax
+    jmp     .endProc
+
 .setCursor:
     stdcall SplitterSetCursor, [hwnd], [wParam]
     test    eax, eax
@@ -552,6 +564,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
 
 .destroy:
     invoke  KillTimer, [hwnd], TIMER_ID
+    invoke  ImageList_Destroy, [hToolbarImages]
     invoke  PostQuitMessage, 0
     xor     eax, eax
 
