@@ -268,6 +268,14 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     je      .contextMenu
     cmp     [uMsg], WM_SIZE
     je      .size
+    cmp     [uMsg], WM_DBG_UP
+    je      .extUp
+    cmp     [uMsg], WM_DBG_DOWN
+    je      .extDown
+    cmp     [uMsg], WM_DBG_MEM
+    je      .extMem
+    cmp     [uMsg], WM_DBG_REBUILD
+    je      .extRebuild
     cmp     [uMsg], WM_GETMINMAXINFO
     je      .minMax
     cmp     [uMsg], WM_SETCURSOR
@@ -369,6 +377,9 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     cmp     eax, IDM_STACK_MEMORY
     je      .stackMemory
 
+    cmp     eax, IDM_VIEW_FRAMES
+    je      .toggleFrames
+
     lea     ecx, [eax - IDM_VIEW_DISASSEMBLY]
     cmp     ecx, VIEW_COUNT
     jb      .viewToggle
@@ -411,6 +422,11 @@ proc WindowProc hwnd, uMsg, wParam, lParam
 
 .toggleBpClicked:
     stdcall ToggleBreakpointAtSelection
+    xor     eax, eax
+    jmp     .endProc
+
+.toggleFrames:
+    stdcall ToggleStackMode
     xor     eax, eax
     jmp     .endProc
 
@@ -494,21 +510,51 @@ proc WindowProc hwnd, uMsg, wParam, lParam
 
 .notify:
     mov     ecx, [lParam]
-    cmp     dword [ecx + 8], 0FFFFFDEEh        ; TTN_GETDISPINFOW
-    jne     @F
-    mov     eax, [ecx + 4]                     ; idFrom = command id
+    mov     eax, [ecx + 8]
+    cmp     eax, LVX_NOTIFY_GETDISPINFOW
+    je      .listNotify
+    cmp     eax, LVX_NOTIFY_CACHEHINT
+    je      .listNotify
+    cmp     eax, LVX_NOTIFY_DBLCLK
+    je      .listNotify
+    cmp     eax, 0FFFFFDEEh                    ; TTN_GETDISPINFOW
+    jne     .notifyDone
+    mov     eax, [ecx + 4]
     mov     edx, tipTable
 .tipLoop:
     cmp     dword [edx], 0
-    je      @F
+    je      .notifyDone
     cmp     [edx], eax
     je      .tipFound
     add     edx, 8
     jmp     .tipLoop
 .tipFound:
     mov     eax, [edx + 4]
-    mov     [ecx + 12], eax                    ; NMTTDISPINFOW.lpszText
-@@:
+    mov     [ecx + 12], eax
+    jmp     .notifyDone
+.listNotify:
+    stdcall HandleListNotify, ecx
+.notifyDone:
+    xor     eax, eax
+    jmp     .endProc
+
+.extUp:
+    stdcall DisasmExtendUp
+    xor     eax, eax
+    jmp     .endProc
+
+.extDown:
+    stdcall DisasmExtendDown
+    xor     eax, eax
+    jmp     .endProc
+
+.extMem:
+    stdcall MemoryMaybeRecenter
+    xor     eax, eax
+    jmp     .endProc
+
+.extRebuild:
+    stdcall DisasmRebuildView
     xor     eax, eax
     jmp     .endProc
 
@@ -574,6 +620,7 @@ endp
 
 
     include 'controls.asm'
+    include 'model.asm'
 
 
 section '.rsrc' resource data readable

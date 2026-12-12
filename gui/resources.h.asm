@@ -85,6 +85,64 @@ IDM_DISASM_HERE         = 2311
 IDM_STACK_DISASM        = 2312
 IDM_STACK_MEMORY        = 2313
 
+LISTVIEW_STYLE          = 0500Dh
+LVX_EX_STYLE            = 010020h
+
+LVX_GETITEMCOUNT        = 1004h
+LVX_GETNEXTITEM         = 100Ch
+LVX_HITTEST             = 1012h
+LVX_ENSUREVISIBLE       = 1013h
+LVX_GETTOPINDEX         = 1027h
+LVX_GETCOUNTPERPAGE     = 1028h
+LVX_SETITEMSTATE        = 102Bh
+LVX_SETITEMCOUNT        = 102Fh
+LVX_SETEXTSTYLE         = 1036h
+LVX_INSERTCOLUMNW       = 1061h
+
+LVX_NOINVALIDATEALL     = 1
+LVX_NOSCROLL            = 2
+LVX_SELECTED            = 2
+LVX_FOCUSED             = 1
+
+LVX_NOTIFY_GETDISPINFOW = 0FFFFFF4Fh
+LVX_NOTIFY_CACHEHINT    = 0FFFFFF8Fh
+LVX_NOTIFY_DBLCLK       = 0FFFFFFFDh
+
+WM_DBG_UP               = 8001h
+WM_DBG_DOWN             = 8002h
+WM_DBG_MEM              = 8003h
+
+CE_ADDR                 = 0
+CE_LEN                  = 4
+CE_BYTES                = 8
+CE_EPOCH                = 24
+CE_TEXT                 = 28
+CE_SIZE                 = 156
+WM_DBG_REBUILD          = 8004h
+
+CODE_CACHE_LINES        = 8192
+STAGE_LINES             = 260
+CODE_CHUNK              = 512
+CODE_INIT_LINES         = 300
+CODE_DOWN_LINES         = 256
+EXTEND_MARGIN           = 8
+DISASM_CTX_LINES        = 5
+BACK_BYTES              = 256
+BACK_SKIP               = 4
+
+MEM_CACHE_BYTES         = 65536
+MEM_ROWS                = 4096
+MEM_PRE_BYTES           = 4096
+MEM_CHUNK               = 256
+MEM_CHUNKS              = 256
+MEM_EDGE_ROWS           = 16
+STACK_BYTES             = 4096
+
+IDM_VIEW_FRAMES         = 2110
+FRAME_MAX               = 64
+STACK_WALK_LIMIT        = 400000h
+MOD_MAX                 = 64
+MOD_SIZE                = 56
 
 macro tbbtn image, id, style {
     dd  image, id

@@ -17,14 +17,14 @@ proc CreateControls uses ebx esi edi, hwnd, hInstance
     invoke  SendMessageW, [hToolbar], TB_ADDBUTTONS, TOOLBAR_ITEMS, toolbarButtons
     invoke  SendMessageW, [hToolbar], TB_AUTOSIZE, 0, 0        
 
-    invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listBoxClass, NULL, \
-            WS_CHILD + WS_VISIBLE + WS_VSCROLL + WS_HSCROLL + \
-            LBS_NOINTEGRALHEIGHT + LBS_NOTIFY, \
+    invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listViewClass, NULL, \
+            WS_CHILD + WS_VISIBLE + WS_TABSTOP + LISTVIEW_STYLE, \
             10, 50, 540, 240, \
             [hwnd], IDC_DISASM_LIST, [hInstance], NULL
     test    eax, eax
     jz      .fail
     mov     [hDisasmList], eax
+    stdcall InitListView, eax, 1000
 
     invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listBoxClass, NULL, \
             WS_CHILD + WS_VISIBLE + WS_VSCROLL + LBS_NOINTEGRALHEIGHT, \
@@ -34,22 +34,23 @@ proc CreateControls uses ebx esi edi, hwnd, hInstance
     jz      .fail
     mov     [hRegistersList], eax
 
-    invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listBoxClass, NULL, \
-            WS_CHILD + WS_VISIBLE + WS_VSCROLL + WS_HSCROLL + \
-            LBS_NOINTEGRALHEIGHT, \
+    invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listViewClass, NULL, \
+            WS_CHILD + WS_VISIBLE + WS_TABSTOP + LISTVIEW_STYLE, \
             10, 300, 380, 170, \
             [hwnd], IDC_MEMORY_LIST, [hInstance], NULL
     test    eax, eax
     jz      .fail
     mov     [hMemoryList], eax
+    stdcall InitListView, eax, 700
 
-    invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listBoxClass, NULL, \
-            WS_CHILD + WS_VISIBLE + WS_VSCROLL + LBS_NOINTEGRALHEIGHT, \
+    invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listViewClass, NULL, \
+            WS_CHILD + WS_VISIBLE + WS_TABSTOP + LISTVIEW_STYLE, \
             400, 300, 380, 170, \
             [hwnd], IDC_STACK_LIST, [hInstance], NULL
     test    eax, eax
     jz      .fail
     mov     [hStackList], eax
+    stdcall InitListView, eax, 250
 
     invoke  CreateWindowExW, WS_EX_CLIENTEDGE, listBoxClass, NULL, \
             WS_CHILD + WS_VISIBLE + WS_VSCROLL + WS_HSCROLL + \
@@ -67,6 +68,10 @@ proc CreateControls uses ebx esi edi, hwnd, hInstance
     test    eax, eax
     jz      .fail
     mov     [hStatusBar], eax
+
+    stdcall ModelInit
+    test    eax, eax
+    jz      .fail
 
     mov     eax, TRUE
     ret
@@ -534,6 +539,13 @@ proc UpdateViewMenu uses ebx esi edi, hwnd
     cmp     esi, VIEW_COUNT
     jb      .loop
 
+    mov     ecx, MF_UNCHECKED
+    cmp     [stackMode], 0
+    je      @F
+    mov     ecx, MF_CHECKED
+@@:
+    invoke  CheckMenuItem, ebx, IDM_VIEW_FRAMES, ecx
+
 .endProc:
     xor     eax, eax
     ret
@@ -644,7 +656,7 @@ proc LogEvent uses ebx esi edi, slot
     local refresh:DWORD
 
     mov     [uiState], -1
-    mov     [refresh], 0                ; 1: refresh panels, 2: clear panels
+    mov     [refresh], 0                ; 1: refresh panels, 2: clear panels, 3: clear and reset the model
     mov     esi, [slot]
     lea     edi, [buffer]
 
@@ -675,7 +687,11 @@ proc LogEvent uses ebx esi edi, slot
     jmp     .endProc
 
 .start:
+    push    ecx
+    stdcall ModulesStart, ecx
+    pop     ecx
     mov     [memInit], 0
+    mov     [refresh], 3
     mov     [uiState], DBG_UI_RUNNING
     cinvoke wsprintfW, edi, startFormat, ecx, \
             [ebx + EventDataStart.PID], [ebx + EventDataStart.iDmain]
@@ -708,7 +724,7 @@ proc LogEvent uses ebx esi edi, slot
 
 .exit:
     mov     [uiState], DBG_UI_IDLE
-    mov     [refresh], 2
+    mov     [refresh], 3
     cinvoke wsprintfW, edi, exitFormat, [ebx + EventDataExit.retCode]
     jmp     .add
 
@@ -730,9 +746,13 @@ proc LogEvent uses ebx esi edi, slot
     jmp     .add
 
 .logLoadDll:
+    push    ecx
+    stdcall ModuleAdd, [ebx + EventDataLog.address], ecx
+    pop     ecx
     cinvoke wsprintfW, edi, loadDllFormat, ecx, [ebx + EventDataLog.address]
     jmp     .add
 .logUnloadDll:
+    stdcall ModuleRemove, [ebx + EventDataLog.address]
     cinvoke wsprintfW, edi, unloadDllFormat, [ebx + EventDataLog.address]
     jmp     .add
 .logCreateThread:
@@ -787,8 +807,11 @@ proc LogEvent uses ebx esi edi, slot
     stdcall RefreshPanels, 1
 @@:
     cmp     [refresh], 2
-    jne     @F
+    jb      @F
     stdcall ClearPanels
+    cmp     [refresh], 3
+    jne     @F
+    stdcall ResetModel
 @@:
     xor     eax, eax
     ret
@@ -797,9 +820,10 @@ endp
 
 proc ClearPanels
     invoke  SendMessageW, [hRegistersList], LB_RESETCONTENT, 0, 0
-    invoke  SendMessageW, [hDisasmList], LB_RESETCONTENT, 0, 0
-    invoke  SendMessageW, [hMemoryList], LB_RESETCONTENT, 0, 0
-    invoke  SendMessageW, [hStackList], LB_RESETCONTENT, 0, 0
+    invoke  SendMessageW, [hStackList], LVX_SETITEMCOUNT, 0, 0
+    mov     [stackRows], 0
+    invoke  SendMessageW, [hDisasmList], LVX_SETITEMCOUNT, 0, 0
+    mov     [frameCount], 0
     xor     eax, eax
     ret
 endp
@@ -809,14 +833,13 @@ proc RefreshPanels uses ebx esi edi, resetView
     local regs:DbgRegisters
     local flagText[12]:WORD
     local line[48]:WORD
-    local buf[160]:BYTE
 
     lea     edi, [regs]
     invoke  DbgGetRegisters, [dbgSession], edi
     test    eax, eax
     jz      .endProc
 
-    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, FALSE, 0 
+    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, FALSE, 0
     invoke  SendMessageW, [hRegistersList], LB_RESETCONTENT, 0, 0
     xor     ebx, ebx
 .regLoop:
@@ -836,14 +859,12 @@ proc RefreshPanels uses ebx esi edi, resetView
     cinvoke wsprintfW, ecx, flagsFormat, esi
     lea     ecx, [line]
     invoke  SendMessageW, [hRegistersList], LB_ADDSTRING, 0, ecx
-    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, TRUE, 0 
+    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, TRUE, 0
 
-    lea     esi, [buf]
-    invoke  DbgReadMemory, [dbgSession], [edi + DbgRegisters.rEsp], esi, 128
-    mov     ebx, eax
-    
-    stdcall FillStack, [hStackList], [edi + DbgRegisters.rEsp], esi, ebx
+    stdcall BuildFrames, edi
+    stdcall StackLoad, [edi + DbgRegisters.rEsp]
 
+    inc     dword [memEpoch]
     cmp     [memInit], 0
     jne     .memReady
     stdcall GetDataSectionOrBase
@@ -853,43 +874,31 @@ proc RefreshPanels uses ebx esi edi, resetView
 @@:
     mov     [memBase], eax
     mov     [memInit], 1
+    stdcall MemoryShow, eax
+    jmp     .memDone
 .memReady:
-    stdcall RefreshMemory
+    invoke  InvalidateRect, [hMemoryList], NULL, FALSE
+.memDone:
 
     mov     eax, [edi + DbgRegisters.rEip]
     mov     [curEip], eax
     stdcall AnalyzeCurrent, eax
     cmp     [resetView], 0
-    je      @F
+    je      .redrawCode
     mov     eax, [curEip]
     mov     [disasmBase], eax
-@@:
-    stdcall RefreshDisasm
+    stdcall DisasmShowAt, eax, DISASM_CTX_LINES
+    jmp     .endProc
+.redrawCode:
+    invoke  InvalidateRect, [hDisasmList], NULL, FALSE
 
 .endProc:
     xor     eax, eax
     ret
 endp
 
-proc RefreshDisasm uses ebx esi edi
-    local buf[DISASM_VIEW_BYTES + 32]:BYTE
-
-    lea     edi, [buf]
-    mov     ecx, (DISASM_VIEW_BYTES + 32) / 4
-    xor     eax, eax
-    cld
-    rep     stosd
-
-    lea     esi, [buf]
-    invoke  DbgReadMemory, [dbgSession], [disasmBase], esi, DISASM_VIEW_BYTES
-    mov     ebx, eax
-    cmp     [DisasmStart], 0
-    je      .raw
-    stdcall FillCode, [hDisasmList], [disasmBase], esi, ebx
-    jmp     .endProc
-.raw:
-    stdcall FillDump, [hDisasmList], [disasmBase], esi, ebx, 8, 0
-.endProc:
+proc RefreshDisasm
+    stdcall DisasmShowAt, [disasmBase], 0
     xor     eax, eax
     ret
 endp
@@ -946,6 +955,10 @@ proc DisasmGoto, address
     cmp     [curUiState], DBG_UI_PAUSED
     jne     .endProc
     stdcall RefreshDisasm
+    stdcall CodeFindIndex, [address]
+    cmp     eax, -1
+    je      .endProc
+    stdcall ListSelect, [hDisasmList], eax
 .endProc:
     xor     eax, eax
     ret
@@ -997,13 +1010,44 @@ proc GetSelectedCodeAddress
 endp
 
 
-proc GetListItemData, hList
-    invoke  SendMessageW, [hList], LB_GETCURSEL, 0, 0
+proc GetListItemData uses ebx, hList
+    invoke  SendMessageW, [hList], LVX_GETNEXTITEM, -1, LVX_SELECTED
     cmp     eax, -1
     je      .none
-    invoke  SendMessageW, [hList], LB_GETITEMDATA, eax, 0
-    cmp     eax, -1
-    je      .none
+    mov     ebx, eax
+    mov     eax, [hList]
+    cmp     eax, [hDisasmList]
+    je      .code
+    cmp     eax, [hMemoryList]
+    je      .memory
+    cmp     eax, [hStackList]
+    jne     .none
+        cmp     [stackMode], 0
+    jne     .frame
+    cmp     ebx, [stackRows]
+    jae     .none
+    mov     eax, [stackData]
+    mov     eax, [eax + ebx * 4]
+    ret
+.frame:
+    cmp     ebx, [frameCount]
+    jae     .none
+    imul    ebx, ebx, 12
+    mov     eax, [frames + ebx]
+    ret
+.memory:
+    cmp     ebx, MEM_ROWS
+    jae     .none
+    shl     ebx, 4
+    add     ebx, [memCacheBase]
+    mov     eax, ebx
+    ret
+.code:
+    cmp     ebx, [codeCount]
+    jae     .none
+    imul    ebx, ebx, CE_SIZE
+    add     ebx, [codeCache]
+    mov     eax, [ebx + CE_ADDR]
     ret
 .none:
     xor     eax, eax
@@ -1018,7 +1062,7 @@ proc ToggleBreakpointAtSelection
     invoke  DbgToggleBreakpoint, [dbgSession], eax
     test    eax, eax
     jz      .endProc
-    stdcall RefreshPanels, 0
+    invoke  InvalidateRect, [hDisasmList], NULL, FALSE
 .endProc:
     xor     eax, eax
     ret
@@ -1065,138 +1109,6 @@ proc StepOverAction
 .plain:
     invoke  DbgStep, [dbgSession]
 .endProc:
-    xor     eax, eax
-    ret
-endp
-
-
-proc FillCode uses ebx esi edi, hList, baseAddr, pBuf, total
-    local line[128]:WORD
-    local text[64]:WORD
-    local rowOffset:DWORD
-    local insnLen:DWORD
-    local codePtr:DWORD
-    local remaining:DWORD
-    local isBp:DWORD
-
-    invoke  SendMessageW, [hList], WM_SETREDRAW, FALSE, 0 
-    invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
-    mov     [rowOffset], 0
-
-.next:
-    mov     eax, [total]
-    sub     eax, [rowOffset]
-    jbe     .endProc
-    mov     [remaining], eax
-
-    mov     eax, [pBuf]
-    add     eax, [rowOffset]
-    mov     [codePtr], eax
-
-    lea     edi, [text]
-    mov     ecx, 32
-    xor     eax, eax
-    cld
-    rep     stosd
-
-    mov     ecx, [remaining]
-    cmp     ecx, 16
-    jae     @F
-    mov     ecx, 16
-@@:
-    lea     edx, [text]
-
-    push    ebx
-    push    esi
-    push    edi
-    stdcall [DisasmStart], [codePtr], ecx, edx
-    pop     edi
-    pop     esi
-    pop     ebx
-    cld
-
-    mov     word [text + 126], 0
-
-    test    eax, eax
-    jz      .endProc
-    cmp     eax, 15
-    ja      .endProc
-    cmp     eax, [remaining]
-    ja      .endProc
-    mov     [insnLen], eax
-
-    mov     ecx, [baseAddr]
-    add     ecx, [rowOffset]
-    invoke  DbgIsBreakpoint, [dbgSession], ecx
-    mov     [isBp], eax
-
-        xor     edx, edx
-    mov     ecx, [baseAddr]
-    add     ecx, [rowOffset]
-    cmp     ecx, [curEip]
-    jne     @F
-    mov     edx, 2
-@@:
-    cmp     [isBp], 0
-    je      @F
-    inc     edx
-@@:
-    mov     edx, [codeFormatTable + edx * 4]
-    
-    mov     ecx, [baseAddr]
-    add     ecx, [rowOffset]
-    lea     edi, [line]
-    cinvoke wsprintfW, edi, edx, ecx
-    lea     edi, [edi + eax * 2]
-
-    mov     eax, [insnLen]
-    cmp     eax, 8
-    jbe     @F
-    mov     eax, 8
-@@:
-    mov     ebx, eax
-    stdcall HexBytes, edi, [codePtr], ebx
-    mov     edi, eax
-
-    mov     ecx, 8
-    sub     ecx, ebx
-    lea     ecx, [ecx + ecx * 2]
-    mov     eax, ' '
-.pad:
-    test    ecx, ecx
-    jz      .padDone
-    mov     [edi], ax
-    add     edi, 2
-    dec     ecx
-    jmp     .pad
-.padDone:
-
-    lea     esi, [text]
-    mov     ecx, 63
-.copy:
-    mov     ax, [esi]
-    test    ax, ax
-    jz      .copied
-    mov     [edi], ax
-    add     esi, 2
-    add     edi, 2
-    dec     ecx
-    jnz     .copy
-.copied:
-    mov     word [edi], 0
-
-    lea     ecx, [line]
-    invoke  SendMessageW, [hList], LB_ADDSTRING, 0, ecx
-    mov     edx, [baseAddr]
-    add     edx, [rowOffset]
-    invoke  SendMessageW, [hList], LB_SETITEMDATA, eax, edx
-
-    mov     eax, [insnLen]
-    add     [rowOffset], eax
-    jmp     .next
-
-.endProc:
-    invoke  SendMessageW, [hList], WM_SETREDRAW, TRUE, 0
     xor     eax, eax
     ret
 endp
@@ -1277,96 +1189,8 @@ proc AsciiBytes uses esi edi, outBuf, src, count
 endp
 
 
-proc FillDump uses ebx esi edi, hList, baseAddr, pBuf, total, rowLen, withAscii
-    local line[200]:WORD
-    local rowOffset:DWORD
-    invoke  SendMessageW, [hList], WM_SETREDRAW, FALSE, 0 
-    invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
-    mov     [rowOffset], 0
-
-.row:
-    mov     eax, [total]
-    sub     eax, [rowOffset]
-    jbe     .endProc
-    cmp     eax, [rowLen]
-    jbe     @F
-    mov     eax, [rowLen]
-@@:
-    mov     ebx, eax
-
-    mov     ecx, [baseAddr]
-    add     ecx, [rowOffset]
-    lea     esi, [line]
-    cinvoke wsprintfW, esi, dumpAddrFormat, ecx
-    lea     edi, [esi + eax * 2]
-
-    mov     eax, [pBuf]
-    add     eax, [rowOffset]
-    stdcall HexBytes, edi, eax, ebx
-    mov     edi, eax
-
-    cmp     [withAscii], 0
-    je      .terminate
-    mov     word [edi], ' '
-    add     edi, 2
-    mov     eax, [pBuf]
-    add     eax, [rowOffset]
-    stdcall AsciiBytes, edi, eax, ebx
-    mov     edi, eax
-
-.terminate:
-    mov     word [edi], 0
-    invoke  SendMessageW, [hList], LB_ADDSTRING, 0, esi
-    mov     edx, [baseAddr]
-    add     edx, [rowOffset]
-    invoke  SendMessageW, [hList], LB_SETITEMDATA, eax, edx
-    add     [rowOffset], ebx
-    jmp     .row
-
-.endProc:
-    invoke  SendMessageW, [hList], WM_SETREDRAW, TRUE, 0 
-    xor     eax, eax
-    ret
-endp
-
-
-proc FillStack uses ebx esi edi, hList, baseAddr, pBuf, total
-    local line[40]:WORD
-    local value:DWORD
-
-    invoke  SendMessageW, [hList], WM_SETREDRAW, FALSE, 0 
-    invoke  SendMessageW, [hList], LB_RESETCONTENT, 0, 0
-    mov     ebx, [total]
-    shr     ebx, 2
-    xor     edi, edi
-.next:
-    cmp     edi, ebx
-    jae     .endProc
-    mov     eax, [pBuf]
-    mov     eax, [eax + edi * 4]
-    mov     [value], eax
-    mov     ecx, [baseAddr]
-    lea     ecx, [ecx + edi * 4]
-    lea     esi, [line]
-    cinvoke wsprintfW, esi, stackFormat, ecx, eax
-    invoke  SendMessageW, [hList], LB_ADDSTRING, 0, esi
-    invoke  SendMessageW, [hList], LB_SETITEMDATA, eax, [value]
-    inc     edi
-    jmp     .next
-.endProc:
-    invoke  SendMessageW, [hList], WM_SETREDRAW, TRUE, 0 
-    xor     eax, eax
-    ret
-endp
-
-
-proc RefreshMemory uses ebx esi
-    local memBuf[MEM_VIEW_BYTES]:BYTE
-
-    lea     esi, [memBuf]
-    invoke  DbgReadMemory, [dbgSession], [memBase], esi, MEM_VIEW_BYTES
-    mov     ebx, eax
-    stdcall FillDump, [hMemoryList], [memBase], esi, ebx, 16, 1
+proc RefreshMemory
+    stdcall MemoryShow, [memBase]
     xor     eax, eax
     ret
 endp
@@ -1605,6 +1429,7 @@ endp
 proc ShowContextMenu uses ebx esi edi, hwnd, hCtl, lParam
     local pt:POINT
     local ptc:POINT
+    local hti[6]:DWORD
 
     mov     eax, [hCtl]
     mov     esi, memMenuTable
@@ -1639,19 +1464,13 @@ proc ShowContextMenu uses ebx esi edi, hwnd, hCtl, lParam
     mov     [ptc.y], eax
     lea     eax, [ptc]
     invoke  ScreenToClient, [hCtl], eax
+    mov     eax, [ptc.x]
+    mov     [hti], eax
     mov     eax, [ptc.y]
-    shl     eax, 16
-    mov     ecx, [ptc.x]
-    and     ecx, 0FFFFh
-    or      eax, ecx
-    invoke  SendMessageW, [hCtl], 01A9h, 0, eax       ; LB_ITEMFROMPOINT
-    test    eax, 0FFFF0000h
-    jnz     .deselect
-    invoke  SendMessageW, [hCtl], LB_SETCURSEL, eax, 0
-    jmp     .focus
-.deselect:
-    invoke  SendMessageW, [hCtl], LB_SETCURSEL, -1, 0
-.focus:
+    mov     [hti + 4], eax
+    lea     eax, [hti]
+    invoke  SendMessageW, [hCtl], LVX_HITTEST, 0, eax
+    stdcall ListSelect, [hCtl], eax
     invoke  SetFocus, [hCtl]
 
     invoke  CreatePopupMenu

@@ -9,7 +9,7 @@ pausedText      du 'Paused', 0
 exeFilter       du 'Executable files (*.exe)', 0, '*.exe', 0, \
                    'All files (*.*)', 0, '*.*', 0, 0
 
-icc INITCOMMONCONTROLSEX sizeof.INITCOMMONCONTROLSEX, ICC_BAR_CLASSES
+icc INITCOMMONCONTROLSEX sizeof.INITCOMMONCONTROLSEX, 5
 
 toolbarClass    du 'ToolbarWindow32', 0
 
@@ -126,7 +126,20 @@ codeFormatTable   dd codeFormatNone, codeFormatBp, codeFormatCur, codeFormatCurB
 regFormat         du '%s  %08X', 0
 flagsFormat       du 'FLAGS  %s', 0
 dumpAddrFormat    du '%08X  ', 0
-stackFormat       du '%08X  %08X', 0
+stackFormat     du '%08X  %08X  %s', 0
+
+frameCount      dd 0
+stackMode       dd 0
+moduleCount     dd 0
+frames          dd FRAME_MAX * 3 dup 0
+modules         dd MOD_MAX * MOD_SIZE / 4 dup 0
+
+frameFormat     du '#%u  %08X  EBP %08X  %s', 0
+locFormat       du '%s+0x%X', 0
+unknownLoc      du '?', 0
+annRet          du '<- return to #%u  %s', 0
+annBase         du '<- frame #%u base (saved EBP)', 0
+ctxFrames       du 'Toggle call stack view', 0
 
 regNameEax        du 'EAX', 0
 regNameEcx        du 'ECX', 0
@@ -220,4 +233,22 @@ codeMenuTable   dd IDM_DEBUG_TOGGLEBP, ctxToggleBp, \
 
 stackMenuTable  dd IDM_STACK_DISASM,  ctxFollowDisasm, \
                    IDM_STACK_MEMORY,  ctxFollowMemory, \
+                   IDM_VIEW_FRAMES,   ctxFrames, \
                    0, 0
+
+listViewClass   du 'SysListView32', 0
+dbFormat        du 'db %02X', 0
+
+codeCache       dd 0
+stageBuf        dd 0
+memData         dd 0
+chunkEpoch      dd 0
+chunkOk         dd 0
+stackData       dd 0
+codeCount       dd 0
+stackRows       dd 0
+stackBase       dd 0
+memCacheBase    dd 0
+memEpoch        dd 1
+extPending      dd 0
+extUpFailed     dd 0
