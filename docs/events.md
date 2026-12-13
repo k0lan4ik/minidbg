@@ -2,13 +2,15 @@
 
 [Back to index](README.md) | [Structures](structures.md) | [Constants](constants.md)
 
-The core reports everything that happens in the target as events. [DbgPollEvent](api/DbgPollEvent.md) returns them one at a time, oldest first, as an [EventSlot](structures.md#eventslot).
+The core reports everything that happens in the target as events. Each event is passed to the callback set with [DbgSetEventCallback](api/DbgSetEventCallback.md) as an [EventSlot](structures.md#eventslot), in the order it was produced.
 
 ## Lifetime
 
-The slot, the structure behind `eventData` and the string behind `eventText` belong to the core. They are freed by the next call to `DbgPollEvent` or by [DbgDestroy](api/DbgDestroy.md). Copy or format them immediately.
+The core has no event queue. The callback is called on the worker thread at the moment the event is produced, and the event belongs to the receiver from then on. The slot, the structure behind `eventData` and the string behind `eventText` stay valid until the receiver calls [DbgFreeEvent](api/DbgFreeEvent.md). Call it exactly once for every event. It can be called on any thread.
 
-The queue starts with 64 slots and doubles when it is full, so no event is dropped.
+The worker waits until the callback returns, so the callback must be short. The GUI posts a window message with the event pointer and does the work, and the call to `DbgFreeEvent`, when it handles that message.
+
+If no callback is set, the core frees every event itself and nothing is reported.
 
 ## Event types
 

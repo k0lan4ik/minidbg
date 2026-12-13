@@ -47,6 +47,10 @@ For Continue this step is silent (no PAUSE event). For Step it ends with a PAUSE
 
 The core keeps a table of thread ids and handles (up to 64), updated on thread create and exit events. Registers and steps are applied to the thread that caused the stop. Other threads keep running while the user steps.
 
-## Event queue
+## Event delivery
 
-A circular buffer protected by a mutex. When it is full it is replaced by a buffer of twice the size and the events are copied in order. [DbgPollEvent](api/DbgPollEvent.md) copies the oldest slot into a separate "last polled" slot and frees the data of the previously polled one, which gives the lifetime rule described in [Events](events.md#lifetime).
+There is no queue. `DbgAddEvent` allocates an `EventSlot`, stores the type, the data pointer and the text pointer in it, and calls the callback set with [DbgSetEventCallback](api/DbgSetEventCallback.md) with the context and the slot. The worker thread makes the call and waits until it returns. Only the worker produces events, so they reach the callback in order and no lock is needed.
+
+The slot, the data and the text belong to the callback from then on. [DbgFreeEvent](api/DbgFreeEvent.md) frees all three. If no callback is set, or the slot cannot be allocated, `DbgAddEvent` frees the data and the text itself and drops the event.
+
+The session keeps the callback and the context in two fields (`eventCallback`, `eventContext`). They are not changed together atomically, so set them before [DbgStart](api/DbgStart.md).

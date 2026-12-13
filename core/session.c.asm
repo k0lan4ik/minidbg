@@ -1,97 +1,32 @@
-proc DbgAddEvent uses ebx edi esi, type, string, info, session
-    push    0
+; Takes ownership of string and info. Wraps them into an EventSlot and gives it to the
+; callback. Without a callback the event is freed and dropped.
+proc DbgAddEvent uses ebx esi edi, type, string, info, session
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .free
-    invoke  WaitForSingleObject, [ebx + DbgSession.eventMutex], INFINITE
-    cmp     eax, WAIT_OBJECT_0
-    jne     .free
-    mov     eax, [ebx + DbgSession.eventCapacity]
-    cmp     eax, [ebx + DbgSession.eventCount]
-    ja      .ok
-    shl     eax, 1
-    mov     edx, sizeof.EventSlot
-    mul     edx
-    push    eax
+    jz      .drop
+    mov     edi, [ebx + DbgSession.eventCallback]
+    test    edi, edi
+    jz      .drop
+
     invoke  GetProcessHeap
-    pop     ecx
-    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, ecx
+    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventSlot
     test    eax, eax
-    jz      .freeMutex
-    mov     edi, eax
-    push    edi
-
-    mov     ecx, [ebx + DbgSession.eventCount]
-.startMov:
-    jecxz   .endMov
-    push    ecx
-
-    mov     eax, [ebx + DbgSession.eventHead]
-    push    eax
-
-    inc     eax
-
-    xor     edx, edx
-    mov     ecx, [ebx + DbgSession.eventCapacity]
-    div     ecx
-    mov     [ebx + DbgSession.eventHead], edx
-
-    pop     eax
-    mov     ecx, sizeof.EventSlot
-    mul     ecx
-
-    mov     edx, [ebx + DbgSession.eventSlots]
-    lea     esi, [edx + eax]
-
-    mov     ecx, sizeof.EventSlot
-    rep     movsb
-
-    pop     ecx
-    dec     ecx
-    jmp     .startMov
-.endMov:
-    shl     [ebx + DbgSession.eventCapacity], 1
-    invoke  GetProcessHeap
-    invoke  HeapFree, eax, NULL, [ebx + DbgSession.eventSlots]
-    pop     edi
-    mov     [ebx + DbgSession.eventSlots], edi
-    mov     [ebx + DbgSession.eventHead], 0
-    mov     eax, [ebx + DbgSession.eventCount]
-    mov     [ebx + DbgSession.eventTail], eax
-.ok:
-    inc     [ebx + DbgSession.eventCount]
-    mov     eax, [ebx + DbgSession.eventTail]
-    push    eax
-
-    inc     eax
-
-    xor     edx, edx
-    mov     ecx, [ebx + DbgSession.eventCapacity]
-    div     ecx
-    mov     [ebx + DbgSession.eventTail], edx
-
-    pop     eax
-    mov     ecx, sizeof.EventSlot
-    mul     ecx
-
-    mov     edx, [ebx + DbgSession.eventSlots]
-    lea     eax, [edx + eax]
+    jz      .drop
+    mov     esi, eax
     mov     ecx, [type]
-    mov     [eax + EventSlot.eventType], ecx
+    mov     [esi + EventSlot.eventType], ecx
     mov     ecx, [info]
-    mov     [eax + EventSlot.eventData], ecx
+    mov     [esi + EventSlot.eventData], ecx
     mov     ecx, [string]
-    mov     [eax + EventSlot.eventText], ecx
-    mov     dword[esp], TRUE
+    mov     [esi + EventSlot.eventText], ecx
 
-    invoke  ReleaseMutex, [ebx + DbgSession.eventMutex]
-.endProc:
-    pop     eax
+    push    esi
+    push    [ebx + DbgSession.eventContext]
+    call    edi
+    mov     eax, TRUE
     ret
 
-.freeMutex:
-    invoke  ReleaseMutex, [ebx + DbgSession.eventMutex]
-.free:
+.drop:
     invoke  GetProcessHeap
     mov     esi, eax
     cmp     [string], 0
@@ -99,11 +34,12 @@ proc DbgAddEvent uses ebx edi esi, type, string, info, session
     invoke  HeapFree, esi, 0, [string]
 @@:
     cmp     [info], 0
-    je      .endProc
+    je      @F
     invoke  HeapFree, esi, 0, [info]
-    jmp     .endProc
+@@:
+    xor     eax, eax
+    ret
 endp
-
 
 proc StringCopy uses esi edi, source, isUnicode
     cmp     [isUnicode], 0
