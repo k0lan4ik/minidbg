@@ -583,14 +583,16 @@ proc DisasmShowAt uses ebx esi, address, ctx
     cmp     ebx, esi
     jb      .scroll
     cmp     ebx, eax
-    jb      .redraw
+    jbe     .redraw
 .scroll:
-    mov     eax, ebx
-    sub     eax, [ctx]
+    mov     esi, ebx
+    sub     esi, [ctx]
     jns     @F
-    xor     eax, eax
+    xor     esi, esi
 @@:
-    stdcall ListSetTop, [hDisasmList], eax
+    invoke  SendMessageW, [hDisasmList], WM_SETREDRAW, FALSE, 0
+    stdcall ListSetTop, [hDisasmList], esi
+    invoke  SendMessageW, [hDisasmList], WM_SETREDRAW, TRUE, 0
 .redraw:
     invoke  InvalidateRect, [hDisasmList], NULL, FALSE
 
