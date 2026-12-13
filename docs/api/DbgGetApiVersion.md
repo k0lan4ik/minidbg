@@ -17,7 +17,7 @@ None.
 
 ## Return value
 
-The API version. The current version is `1`.
+The API version. The current version is `1.2`.
 
 ## Remarks
 

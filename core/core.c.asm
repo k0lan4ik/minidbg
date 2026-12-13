@@ -8,7 +8,7 @@ include 'core.h.asm'
 include 'debug.h.asm'
 
 
-DBG_API_VERSION = 00000001h
+DBG_API_VERSION = 00010002h
 
 
 section '.data' data readable writeable
@@ -49,22 +49,6 @@ proc DbgCreate uses ebx esi
     mov     [ebx + DbgSession.structSize], sizeof.DbgSession
     mov     [ebx + DbgSession.state], DBG_STATE_IDLE
 
-    invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.EventSlot * DBG_EVENT_QUEUE_CAPACITY
-    test    eax, eax
-    jz      .exitError
-    mov     [ebx + DbgSession.eventSlots], eax
-    mov     [ebx + DbgSession.eventCapacity], DBG_EVENT_QUEUE_CAPACITY
-
-    invoke  HeapAlloc, esi, HEAP_ZERO_MEMORY, sizeof.EventSlot
-    test    eax, eax
-    jz      .exitError
-    mov     [ebx + DbgSession.eventLastPoll], eax
-
-    invoke  CreateMutexW, NULL, FALSE, NULL
-    test    eax, eax
-    jz      .exitError
-    mov     [ebx + DbgSession.eventMutex], eax
-
     invoke  CreateEventW, NULL, FALSE, FALSE, NULL
     test    eax, eax
     jz      .exitError
@@ -72,19 +56,6 @@ proc DbgCreate uses ebx esi
     jmp     .exitProc
 
 .exitError:
-    mov     eax, [ebx + DbgSession.eventMutex]
-    test    eax, eax
-    jz      @F
-    invoke  CloseHandle, eax
-@@:
-    cmp     [ebx + DbgSession.eventLastPoll], 0
-    je      @F
-    invoke  HeapFree, esi, 0, [ebx + DbgSession.eventLastPoll]
-@@:
-    cmp     [ebx + DbgSession.eventSlots], 0
-    je      @F
-    invoke  HeapFree, esi, 0, [ebx + DbgSession.eventSlots]
-@@:
     invoke  HeapFree, esi, 0, ebx
     xor     ebx, ebx
 
@@ -94,9 +65,7 @@ proc DbgCreate uses ebx esi
 endp
 
 
-proc DbgDestroy uses ebx edi, session
-    local   procHeap:DWORD
-
+proc DbgDestroy uses ebx, session
     mov     ebx, [session]
     test    ebx, ebx
     jz      .exitProc
@@ -115,71 +84,9 @@ proc DbgDestroy uses ebx edi, session
     invoke  CloseHandle, [ebx + DbgSession.workerThreadHandle]
     mov     [ebx + DbgSession.workerThreadHandle], 0
 .noWorker:
-
-    invoke  WaitForSingleObject, [ebx + DbgSession.eventMutex], INFINITE
-    invoke  GetProcessHeap
-    mov     [procHeap], eax
-
-    cmp     [ebx + DbgSession.eventLastPoll], NULL
-    jz      .noLast
-    mov     edi, [ebx + DbgSession.eventLastPoll]
-    cmp     [edi + EventSlot.eventData], NULL
-    jz      @F
-    invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventData]
-@@:
-    cmp     [edi + EventSlot.eventText], NULL
-    jz      @F
-    invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventText]
-@@:
-    invoke  HeapFree, [procHeap], NULL, [ebx + DbgSession.eventLastPoll]
-.noLast:
-
-    cmp     [ebx + DbgSession.eventSlots], NULL
-    jz      .skipFree
-    mov     ecx, [ebx + DbgSession.eventCount]
-.startFree:
-    jecxz   .endFree
-    push    ecx
-
-    mov     eax, [ebx + DbgSession.eventHead]
-    push    eax
-
-    inc     eax
-
-    xor     edx, edx
-    mov     ecx, [ebx + DbgSession.eventCapacity]
-    div     ecx
-    mov     [ebx + DbgSession.eventHead], edx
-
-    dec     [ebx + DbgSession.eventCount]
-
-    pop     eax
-    mov     ecx, sizeof.EventSlot
-    mul     ecx
-
-    mov     edx, [ebx + DbgSession.eventSlots]
-    lea     edi, [edx + eax]
-
-    cmp     [edi + EventSlot.eventData], NULL
-    jz      @F
-    invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventData]
-@@:
-    cmp     [edi + EventSlot.eventText], NULL
-    jz      @F
-    invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventText]
-@@:
-    pop     ecx
-    dec     ecx
-    jmp     .startFree
-.endFree:
-    invoke  HeapFree, [procHeap], NULL, [ebx + DbgSession.eventSlots]
-.skipFree:
-    invoke  ReleaseMutex, [ebx + DbgSession.eventMutex]
-    invoke  CloseHandle, [ebx + DbgSession.eventMutex]
     invoke  CloseHandle, [ebx + DbgSession.commandEvent]
-
-    invoke  HeapFree, [procHeap], NULL, ebx
-
+    invoke  GetProcessHeap
+    invoke  HeapFree, eax, NULL, ebx
 .exitProc:
     ret
 endp
@@ -259,57 +166,39 @@ proc DbgStart uses ebx edi esi, session, exePath
 endp
 
 
-proc DbgPollEvent uses ebx esi edi, session
-    local   procHeap:DWORD
-
-    xor     edi, edi
+proc DbgSetEventCallback uses ebx, session, callback, context
+    xor     eax, eax
     mov     ebx, [session]
     test    ebx, ebx
-    jz      .exitProc
-    invoke  WaitForSingleObject, [ebx + DbgSession.eventMutex], INFINITE
-    cmp     eax, WAIT_OBJECT_0
-    jne     .exitProc
-    cmp     [ebx + DbgSession.eventCount], 0
-    jz      .release
+    jz      .endProc
+    mov     [ebx + DbgSession.eventCallback], 0
+    mov     eax, [context]
+    mov     [ebx + DbgSession.eventContext], eax
+    mov     eax, [callback]
+    mov     [ebx + DbgSession.eventCallback], eax
+    mov     eax, TRUE
+.endProc:
+    ret
+endp
 
-    mov     eax, [ebx + DbgSession.eventHead]
-    push    eax
 
-    inc     eax
-
-    xor     edx, edx
-    mov     ecx, [ebx + DbgSession.eventCapacity]
-    div     ecx
-    mov     [ebx + DbgSession.eventHead], edx
-
-    dec     [ebx + DbgSession.eventCount]
-
-    pop     eax
-    mov     ecx, sizeof.EventSlot
-    mul     ecx
-
-    mov     edx, [ebx + DbgSession.eventSlots]
-    lea     esi, [edx + eax]
-
+proc DbgFreeEvent uses ebx esi, pEvent
+    mov     esi, [pEvent]
+    test    esi, esi
+    jz      .endProc
     invoke  GetProcessHeap
-    mov     [procHeap], eax
-    mov     edi, [ebx + DbgSession.eventLastPoll]
-    cmp     [edi + EventSlot.eventData], NULL
+    mov     ebx, eax
+    cmp     [esi + EventSlot.eventData], NULL
     jz      @F
-    invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventData]
+    invoke  HeapFree, ebx, NULL, [esi + EventSlot.eventData]
 @@:
-    cmp     [edi + EventSlot.eventText], NULL
+    cmp     [esi + EventSlot.eventText], NULL
     jz      @F
-    invoke  HeapFree, [procHeap], NULL, [edi + EventSlot.eventText]
+    invoke  HeapFree, ebx, NULL, [esi + EventSlot.eventText]
 @@:
-    mov     ecx, sizeof.EventSlot
-    rep     movsb
-    sub     edi, sizeof.EventSlot
-
-.release:
-    invoke  ReleaseMutex, [ebx + DbgSession.eventMutex]
-.exitProc:
-    mov     eax, edi
+    invoke  HeapFree, ebx, NULL, esi
+.endProc:
+    xor     eax, eax
     ret
 endp
 
@@ -586,7 +475,8 @@ section '.edata' export data readable
         DbgCreate, 'DbgCreate', \
         DbgDestroy, 'DbgDestroy', \
         DbgStart, 'DbgStart', \
-        DbgPollEvent, 'DbgPollEvent', \
+        DbgSetEventCallback, 'DbgSetEventCallback', \
+        DbgFreeEvent, 'DbgFreeEvent', \
         DbgResume, 'DbgResume', \
         DbgStep, 'DbgStep', \
         DbgPause, 'DbgPause', \

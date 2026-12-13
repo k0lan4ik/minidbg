@@ -25,7 +25,8 @@ Pointer to a null-terminated UTF-16 path of the executable. At most 4096 charact
 
 ## Remarks
 
-- The function returns at once. The process is created on the worker thread, so launch problems are not reported through the return value. They arrive later as an [error event](../events.md#error-events).
+- The function returns at once. The process is created on the worker thread, so launch problems are not reported through the return value. They arrive later as an [error event](../events.md#error-events) through the event callback.
+- Set the callback with [DbgSetEventCallback](DbgSetEventCallback.md) before this call. Without a callback the events are dropped.
 - The core copies the path. The caller may free its buffer after the call.
 - Only 32-bit (i386) PE files are accepted. A PE file with another machine type produces an error event with status `EVENT_ERROR_STATUS_START` and Win32 code 193. A file that cannot be read or is not a PE file is passed to `CreateProcessW`, which reports the real error.
 - The target is created with `DEBUG_ONLY_THIS_PROCESS`, so child processes of the target are not debugged.
@@ -37,7 +38,7 @@ Session is idle. See [session states](../overview.md#session-states).
 
 ## See also
 
-- [DbgPollEvent](DbgPollEvent.md)
+- [DbgSetEventCallback](DbgSetEventCallback.md)
 - [DbgStop](DbgStop.md)
 - [DbgDestroy](DbgDestroy.md)
 

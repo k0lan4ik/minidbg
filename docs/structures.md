@@ -6,7 +6,7 @@ All fields are 32-bit (`dd`). Offsets are in bytes.
 
 ## EventSlot
 
-Returned by [DbgPollEvent](api/DbgPollEvent.md). Size: 12 bytes.
+Passed to the callback set with [DbgSetEventCallback](api/DbgSetEventCallback.md) and released with [DbgFreeEvent](api/DbgFreeEvent.md). Size: 12 bytes.
 
 | Offset | Field | Description |
 |---|---|---|

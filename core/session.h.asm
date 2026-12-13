@@ -16,8 +16,6 @@ DBG_CMD_STOP        = 3
 DBG_CMD_PAUSE       = 4
 DBG_CMD_RUNTO       = 5
 
-DBG_EVENT_QUEUE_CAPACITY = 64
-
 DBG_PATH_MAX_LENGHT = 0x1000
 
 DBG_MAX_THREADS      = 64
@@ -44,13 +42,8 @@ struct DbgSession
     stopReason          dd ?
     stoppedThreadId     dd ?
 
-    eventSlots          dd ?
-    eventCapacity       dd ?
-    eventHead           dd ?
-    eventTail           dd ?
-    eventCount          dd ?
-    eventLastPoll       dd ?
-    eventMutex          dd ?
+    eventCallback       dd ?
+    eventContext        dd ?
 
     brkptStart          dd ?
 

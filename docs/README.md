@@ -1,5 +1,5 @@
 # miniDbgCore documentation
-miniDbgCore.dll is the debugger core of MiniDbg: a small 32-bit user-mode debugger engine written in FASM. These pages describe API version 1.
+miniDbgCore.dll is the debugger core of MiniDbg: a small 32-bit user-mode debugger engine written in FASM. These pages describe API version 1.2.
 
 ## Start here
 
@@ -19,7 +19,8 @@ miniDbgCore.dll is the debugger core of MiniDbg: a small 32-bit user-mode debugg
 | [DbgCreate](api/DbgCreate.md) | Creates a debug session. |
 | [DbgDestroy](api/DbgDestroy.md) | Ends a session and frees all of its resources. |
 | [DbgStart](api/DbgStart.md) | Starts an executable under the debugger. |
-| [DbgPollEvent](api/DbgPollEvent.md) | Takes the oldest event from the queue. |
+| [DbgSetEventCallback](api/DbgSetEventCallback.md) | Sets the function that receives every event. |
+| [DbgFreeEvent](api/DbgFreeEvent.md) | Releases an event received by the callback. |
 
 ### Execution control
 

@@ -8,7 +8,8 @@ DbgGetApiVersion    dd ?
 DbgCreate           dd ?
 DbgDestroy          dd ?
 DbgStart            dd ?
-DbgPollEvent        dd ?
+DbgSetEventCallback dd ?
+DbgFreeEvent        dd ?
 DbgResume           dd ?
 DbgStep             dd ?
 DbgPause            dd ?

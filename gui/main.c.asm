@@ -6,7 +6,7 @@ include 'WIN32W.INC'
 include 'resources.h.asm'
 include '../core/core.h.asm'
 
-DBG_API_VERSION = 00000001h
+DBG_API_VERSION = 00010002h
 
 
 section '.data' data readable writeable
@@ -27,7 +27,8 @@ section '.data' data readable writeable
     nameDbgCreate           db 'DbgCreate', 0
     nameDbgDestroy          db 'DbgDestroy', 0
     nameDbgStart            db 'DbgStart', 0
-    nameDbgPollEvent        db 'DbgPollEvent', 0
+    nameDbgSetEventCallback db 'DbgSetEventCallback', 0
+    nameDbgFreeEvent        db 'DbgFreeEvent', 0
     nameDbgResume           db 'DbgResume', 0
     nameDbgStep             db 'DbgStep', 0
     nameDbgPause            db 'DbgPause', 0
@@ -43,7 +44,8 @@ section '.data' data readable writeable
     coreImports dd nameDbgCreate,           DbgCreate, \
                    nameDbgDestroy,          DbgDestroy, \
                    nameDbgStart,            DbgStart, \
-                   nameDbgPollEvent,        DbgPollEvent, \
+                   nameDbgSetEventCallback, DbgSetEventCallback, \
+                   nameDbgFreeEvent,        DbgFreeEvent, \
                    nameDbgResume,           DbgResume, \
                    nameDbgStep,             DbgStep, \
                    nameDbgPause,            DbgPause, \
@@ -223,6 +225,8 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     je      .extMem
     cmp     eax, WM_DBG_REBUILD
     je      .extRebuild
+    cmp     eax, WM_DBG_EVENT
+    je      .dbgEvent
     cmp     eax, WM_DESTROY
     je      .destroy
 .default:
@@ -237,6 +241,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     stdcall ApplyFonts
     stdcall UpdateViewMenu, [hwnd]
     stdcall SetDebugState, DBG_UI_IDLE
+    stdcall [DbgSetEventCallback], [dbgSession], CoreEventCallback, [hwnd]
     jmp     .zero
 .createFailed:
     mov     eax, -1
@@ -258,7 +263,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     jmp     .zero
 
 .destroy:
-    invoke  KillTimer, [hwnd], TIMER_ID
+    stdcall [DbgSetEventCallback], [dbgSession], 0, 0
     invoke  ImageList_Destroy, [hToolbarImages]
     invoke  PostQuitMessage, 0
     jmp     .zero
@@ -359,6 +364,11 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     mov     [dragIndex], -1
     jmp     .zero
 
+; ---------- core events ----------
+.dbgEvent:
+    stdcall HandleCoreEvent, [lParam]
+    jmp     .zero
+
 ; ---------- list extension requests ----------
 .extUp:
     stdcall DisasmExtendUp
@@ -402,3 +412,5 @@ section '.idata' import data readable writeable
     include 'API/COMDLG32.INC'
     include 'API/COMCTL32.INC'
 
+
+section '.reloc' fixups data readable discardable

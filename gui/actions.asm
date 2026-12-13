@@ -1,4 +1,4 @@
-;  Debug session 
+; ==================== Debug session ====================
 
 proc ActionOpen uses esi edi, cmd
     local ofn:OPENFILENAME
@@ -31,7 +31,6 @@ proc ActionOpen uses esi edi, cmd
     jz      .startFailed
 
     stdcall SetDebugState, DBG_UI_RUNNING
-    invoke  SetTimer, [hMainWnd], TIMER_ID, 100, TimerDebug
     xor     eax, eax
     ret
 
@@ -43,19 +42,26 @@ proc ActionOpen uses esi edi, cmd
     ret
 endp
 
-proc TimerDebug uses ebx, hwnd, uMsg, idEvent, dwTime
-    mov     ebx, [dbgSession]
+; Called by the core on its worker thread for every event. The event belongs to
+; the GUI from now on. The callback only puts it into the window message queue;
+; the GUI thread shows it and frees it (HandleCoreEvent).
+proc CoreEventCallback, context, pEvent
+    invoke  PostMessageW, [context], WM_DBG_EVENT, 0, [pEvent]
+    test    eax, eax
+    jnz     .endProc
+    stdcall [DbgFreeEvent], [pEvent]        ; the message queue is full: do not leak the event
+.endProc:
+    xor     eax, eax
+    ret
+endp
+
+; WM_DBG_EVENT: lParam is the event passed by the core.
+proc HandleCoreEvent uses ebx, pEvent
+    mov     ebx, [pEvent]
     test    ebx, ebx
     jz      .endProc
-
-.next:
-    invoke  DbgPollEvent, ebx
-    test    eax, eax
-    jz      .endProc
-
-    stdcall LogEvent, eax
-    jmp     .next
-
+    stdcall LogEvent, ebx
+    stdcall [DbgFreeEvent], ebx
 .endProc:
     xor     eax, eax
     ret
@@ -266,7 +272,7 @@ proc SetDebugState uses ebx esi edi, uiState
     ret
 endp
 
-;  Panels 
+; ==================== Panels ====================
 
 proc ClearPanels uses esi
     xor     esi, esi
@@ -369,7 +375,7 @@ proc BuildFlagsText uses ebx esi edi, eflags, outBuf
     ret
 endp
 
-;  Execution commands 
+; ==================== Execution commands ====================
 
 proc ActionContinue, cmd
     invoke  DbgResume, [dbgSession]
@@ -494,7 +500,7 @@ proc IsCallText, pText
     ret
 endp
 
-;  Navigation 
+; ==================== Navigation ====================
 
 proc ActionGotoAddress, cmd
     invoke  GetFocus
@@ -799,7 +805,7 @@ proc ActionStackMemory, cmd
     ret
 endp
 
-;  Window commands 
+; ==================== Window commands ====================
 
 proc ActionExit, cmd
     invoke  DestroyWindow, [hMainWnd]
