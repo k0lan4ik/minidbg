@@ -1,4 +1,4 @@
-;  Model memory 
+; ==================== Model memory ====================
 
 proc ModelInit uses ebx
     invoke  GetProcessHeap
@@ -79,7 +79,6 @@ proc BufGrow uses ebx esi edi, ppData, pCap, elemSize, needed
     ret
 endp
 
-
 proc FreeBlock uses ebx, ppData
     mov     ebx, [ppData]
     mov     ecx, [ebx]
@@ -95,7 +94,6 @@ proc FreeBlock uses ebx, ppData
     ret
 endp
 
-
 proc ModelFree
     stdcall FreeBlock, codeCache
     stdcall FreeBlock, stageBuf
@@ -104,15 +102,12 @@ proc ModelFree
     stdcall FreeBlock, chunkOk
     stdcall FreeBlock, stackData
     stdcall FreeBlock, framesData
-    stdcall FreeBlock, modulesData
     xor     eax, eax
     mov     [codeCount], eax
     mov     [codeCap], eax
     mov     [stackRows], eax
     mov     [frameCount], eax
     mov     [frameCap], eax
-    mov     [moduleCount], eax
-    mov     [moduleCap], eax
     ret
 endp
 
@@ -131,15 +126,7 @@ proc ResetModel uses esi
     ret
 endp
 
-proc ReadDword, address, pValue
-    invoke  DbgReadMemory, [dbgSession], [address], [pValue], 4
-    cmp     eax, 4
-    sete    al
-    movzx   eax, al
-    ret
-endp
-
-;  Instruction decoding 
+; ==================== Instruction decoding ====================
 
 proc DecodeInsn uses ebx esi edi, pCode, avail, pText
     mov     edi, [pText]
@@ -400,7 +387,7 @@ proc DecodeRegion uses ebx esi edi, startAddr, stopAddr, maxLines, pDest
     ret
 endp
 
-;  Disassembly cache 
+; ==================== Disassembly cache ====================
 
 proc CodeFindIndex uses esi, address
     mov     esi, [codeCache]
@@ -555,7 +542,7 @@ proc CodeVerifyEntry uses ebx esi edi, pEntry
     ret
 endp
 
-;  Disassembly view 
+; ==================== Disassembly view ====================
 
 proc DisasmShowAt uses ebx esi, address, ctx
     stdcall CodeFindIndex, [address]
@@ -714,7 +701,7 @@ proc DisasmRebuildView uses ebx esi
     ret
 endp
 
-;  Memory view 
+; ==================== Memory view ====================
 
 proc MemEnsureChunk uses ebx esi, chunkIndex
     mov     ebx, [chunkIndex]
@@ -796,7 +783,7 @@ proc MemoryMaybeRecenter uses ebx esi
     ret
 endp
 
-;  Stack and call frames 
+; ==================== Stack and call frames ====================
 
 proc StackLoad uses ebx, espValue
     mov     eax, [espValue]
@@ -823,296 +810,42 @@ proc StackLoad uses ebx, espValue
     ret
 endp
 
-proc BuildFrames uses ebx esi edi, pRegs
-    local code[4]:BYTE
-    local slot:DWORD
-    local ebpv:DWORD
-    local espv:DWORD
-    local tmp:DWORD
-
-    mov     esi, [pRegs]
-    mov     eax, [esi + DbgRegisters.rEsp]
-    mov     [espv], eax
-
+proc BuildFrames uses ebx, pRegs
     mov     [frameCount], 0
-    stdcall BufGrow, framesData, frameCap, FRAME_ENTRY, 1
-    test    eax, eax
-    jz      .done
-    mov     edi, [framesData]
-    mov     eax, [esi + DbgRegisters.rEip]
-    mov     [edi], eax
-    mov     dword [edi + 4], 0
-    mov     eax, [esi + DbgRegisters.rEbp]
-    mov     [edi + 8], eax
-    mov     [frameCount], 1
-
-    mov     dword [code], 0
-    lea     edx, [code]
-    invoke  DbgReadMemory, [dbgSession], [esi + DbgRegisters.rEip], edx, 2
-    movzx   eax, byte [code]
-    cmp     eax, 55h
-    je      .atEntry
-    cmp     eax, 0C3h
-    je      .atEntry
-    cmp     eax, 0C2h
-    je      .atEntry
-    cmp     eax, 8Bh
-    jne     @F
-    cmp     byte [code + 1], 0ECh
-    je      .afterPush
-@@:
-    cmp     eax, 89h
-    jne     .normal
-    cmp     byte [code + 1], 0E5h
-    je      .afterPush
-
-.normal:
-    mov     eax, [esi + DbgRegisters.rEbp]
-    cmp     eax, [espv]
-    jb      .done
-    lea     ecx, [eax + 4]
-    mov     [slot], ecx
-    lea     edx, [tmp]
-    stdcall ReadDword, eax, edx
-    test    eax, eax
-    jz      .done
-    mov     eax, [tmp]
-    mov     [ebpv], eax
-    jmp     .loop
-
-.atEntry:
-    mov     eax, [espv]
-    mov     [slot], eax
-    mov     eax, [esi + DbgRegisters.rEbp]
-    mov     [ebpv], eax
-    jmp     .loop
-
-.afterPush:
-    mov     eax, [espv]
-    add     eax, 4
-    mov     [slot], eax
-    lea     edx, [tmp]
-    stdcall ReadDword, [espv], edx
-    test    eax, eax
-    jz      .done
-    mov     eax, [tmp]
-    mov     [ebpv], eax
-
-.loop:
-    mov     eax, [frameCount]
-    cmp     eax, FRAME_LIMIT
-    jae     .done
-    inc     eax
-    stdcall BufGrow, framesData, frameCap, FRAME_ENTRY, eax
-    test    eax, eax
-    jz      .done
-    mov     eax, [slot]
-    cmp     eax, [espv]
-    jb      .done
-    test    eax, 3
-    jnz     .done
-    lea     edx, [tmp]
-    stdcall ReadDword, eax, edx
-    test    eax, eax
-    jz      .done
-    mov     eax, [tmp]
-    test    eax, eax
-    jz      .done
-
-    imul    edi, [frameCount], FRAME_ENTRY
-    add     edi, [framesData]
-    mov     [edi], eax
-    mov     eax, [slot]
-    mov     [edi + 4], eax
-    mov     eax, [ebpv]
-    mov     [edi + 8], eax
-    inc     dword [frameCount]
-
-    mov     ebx, [ebpv]
-    mov     eax, [slot]
-    add     eax, 4
-    cmp     ebx, eax
-    jb      .done
-    test    ebx, 3
-    jnz     .done
-    mov     eax, ebx
-    sub     eax, [espv]
-    cmp     eax, STACK_WALK_LIMIT
-    ja      .done
-    lea     edx, [tmp]
-    stdcall ReadDword, ebx, edx
-    test    eax, eax
-    jz      .done
-    mov     eax, [tmp]
-    cmp     eax, ebx
-    jbe     .done
-    lea     ecx, [ebx + 4]
-    mov     [slot], ecx
-    mov     [ebpv], eax
-    jmp     .loop
-
-.done:
-    xor     eax, eax
-    ret
-endp
-
-;  Modules 
-
-proc ModulesStart, pPath
-    mov     [moduleCount], 0
-    stdcall ModuleAdd, 0, [pPath]
-    ret
-endp
-
-proc ModuleAdd uses ebx esi edi, base, pPath
-    mov     eax, [moduleCount]
-    cmp     eax, MOD_LIMIT
-    jae     .endProc
-    inc     eax
-    stdcall BufGrow, modulesData, moduleCap, MOD_SIZE, eax
+    mov     ebx, FRAME_START_CAP
+.try:
+    stdcall BufGrow, framesData, frameCap, FRAME_ENTRY, ebx
     test    eax, eax
     jz      .endProc
-    imul    edi, [moduleCount], MOD_SIZE
-    add     edi, [modulesData]
-    mov     eax, [base]
-    mov     [edi], eax
-    mov     dword [edi + 4], 0
-
-    mov     esi, [pPath]
-    mov     ebx, esi
-.scan:
-    movzx   eax, word [esi]
-    test    eax, eax
-    jz      .scanEnd
-    cmp     eax, '\'
-    je      .sep
-    cmp     eax, '/'
-    jne     .scanNext
-.sep:
-    lea     ebx, [esi + 2]
-.scanNext:
-    add     esi, 2
-    jmp     .scan
-.scanEnd:
-    lea     edi, [edi + 8]
-    mov     ecx, 23
-.copy:
-    movzx   eax, word [ebx]
-    test    eax, eax
-    jz      .copied
-    mov     [edi], ax
-    add     ebx, 2
-    add     edi, 2
-    dec     ecx
-    jnz     .copy
-.copied:
-    mov     word [edi], 0
-    inc     dword [moduleCount]
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-proc ModuleRemove uses esi edi, base
-    mov     esi, [modulesData]
-    xor     edx, edx
-.find:
-    cmp     edx, [moduleCount]
-    jae     .endProc
-    mov     eax, [base]
-    cmp     [esi], eax
-    je      .found
-    add     esi, MOD_SIZE
-    inc     edx
-    jmp     .find
-.found:
-    dec     dword [moduleCount]
-    mov     ecx, [moduleCount]
-    cmp     edx, ecx
-    je      .endProc
-    imul    eax, ecx, MOD_SIZE
-    add     eax, [modulesData]
-    mov     edi, esi
-    mov     esi, eax
-    mov     ecx, MOD_SIZE / 4
-    cld
-    rep     movsd
-.endProc:
-    xor     eax, eax
-    ret
-endp
-
-proc ModuleLoadSize uses ebx esi edi, pEntry
-    local hdr[256]:DWORD
-
-    mov     esi, [pEntry]
-    mov     dword [esi + 4], 1
-    lea     edi, [hdr]
-    invoke  DbgReadMemory, [dbgSession], [esi], edi, 1024
-    cmp     eax, 1024
+    stdcall [DbgGetStackFrames], [dbgSession], [framesData], [frameCap]
+    mov     [frameCount], eax
+    cmp     eax, [frameCap]
     jb      .endProc
-    cmp     word [hdr], 5A4Dh
-    jne     .endProc
-    mov     eax, [hdr + 3Ch]
-    cmp     eax, 1024 - 96
-    ja      .endProc
-    lea     ebx, [hdr]
-    add     ebx, eax
-    cmp     dword [ebx], 4550h
-    jne     .endProc
-    mov     eax, [ebx + 50h]
-    test    eax, eax
-    jz      .endProc
-    mov     [esi + 4], eax
+    cmp     eax, FRAME_LIMIT
+    jae     .endProc
+    mov     ebx, [frameCap]
+    add     ebx, ebx
+    cmp     ebx, FRAME_LIMIT
+    jbe     .try
+    mov     ebx, FRAME_LIMIT
+    jmp     .try
 .endProc:
     xor     eax, eax
     ret
 endp
 
-proc ModuleFind uses ebx esi, address
-    xor     ebx, ebx
-    mov     esi, [modulesData]
-.next:
-    cmp     ebx, [moduleCount]
-    jae     .none
-    cmp     dword [esi], 0
-    jne     .haveBase
-    invoke  DbgGetBaseAddress, [dbgSession]
-    test    eax, eax
-    jz      .skip
-    mov     [esi], eax
-.haveBase:
-    mov     eax, [address]
-    sub     eax, [esi]
-    jb      .skip
-    cmp     dword [esi + 4], 0
-    jne     .sizeKnown
-    stdcall ModuleLoadSize, esi
-.sizeKnown:
-    mov     eax, [address]
-    sub     eax, [esi]
-    cmp     eax, [esi + 4]
-    jb      .found
-.skip:
-    add     esi, MOD_SIZE
-    inc     ebx
-    jmp     .next
-.found:
-    mov     eax, esi
-    ret
-.none:
-    xor     eax, eax
-    ret
-endp
+; ==================== Modules ====================
 
 proc FormatLocation uses ebx, pc, pOut
-    stdcall ModuleFind, [pc]
+    local modInfo:DbgModule
+
+    lea     eax, [modInfo]
+    stdcall [DbgFindModule], [dbgSession], [pc], eax
     test    eax, eax
     jz      .none
-    mov     ebx, eax
     mov     ecx, [pc]
-    sub     ecx, [ebx]
-    lea     edx, [ebx + 8]
+    sub     ecx, [modInfo.modBase]
+    lea     edx, [modInfo.modName]
     cinvoke wsprintfW, [pOut], locFormat, edx, ecx
     jmp     .endProc
 .none:

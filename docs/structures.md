@@ -93,3 +93,24 @@ Filled by [DbgGetRegisters](api/DbgGetRegisters.md). Size: 64 bytes.
 | 60 | `rSs` | SS |
 
 These structures are declared in `core.h.asm`. The FASM names keep the original spelling (`iDmain`, `reasone`, `metod`).
+
+## DbgModule
+
+Filled by [DbgFindModule](api/DbgFindModule.md) and [DbgGetModule](api/DbgGetModule.md). Size: 140 bytes.
+
+| Offset | Field | Description |
+|---|---|---|
+| 0 | `modBase` | Image base |
+| 4 | `modSize` | `SizeOfImage` from the PE header, `0` if it could not be read |
+| 8 | `modEntry` | Entry point address, `0` if there is none |
+| 12 | `modName` | File name without the directory, UTF-16, null-terminated, at most 63 characters |
+
+## DbgFrame
+
+Filled by [DbgGetStackFrames](api/DbgGetStackFrames.md). Size: 12 bytes.
+
+| Offset | Field | Description |
+|---|---|---|
+| 0 | `frPc` | Instruction address. For frame `0` it is `EIP`, for the others a return address |
+| 4 | `frSlot` | Address of the stack slot that holds the return address, `0` for frame `0` |
+| 8 | `frBp` | Value of `EBP` in this frame |

@@ -178,8 +178,6 @@ STACK_BYTES             = 4096
 FRAME_LIMIT             = 16384
 BUF_MIN_CAP             = 16
 FRAME_ENTRY             = 12
-STACK_WALK_LIMIT        = 400000h
-MOD_LIMIT               = 4096
-MOD_SIZE                = 56
+FRAME_START_CAP         = 64
 
 PE_HEADER_READ          = 1024

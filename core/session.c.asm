@@ -377,6 +377,8 @@ proc CreateProcessDebugHandler uses ebx edi esi, session, pEvent
     mov     eax, [edi + DEBUG_EVENT.uCreateProcessInfo + CREATE_PROCESS_DEBUG_INFO.lpBaseOfImage]
     mov     [ebx + DbgSession.baseAddress], eax
 
+    stdcall DbgModuleAdd, ebx, eax, [ebx + DbgSession.exePath]
+
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataStart
     test    eax, eax
@@ -485,6 +487,7 @@ proc LoadDllDebugHandler uses ebx esi edi, session, pEvent
 .closeFile:
     invoke  CloseHandle, esi
 .noFile:
+    stdcall DbgModuleAdd, ebx, [edi + DEBUG_EVENT.uLoadDll + LOAD_DLL_DEBUG_INFO.lpBaseOfDll], [textPtr]
 
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataLog
@@ -547,6 +550,9 @@ proc OutputDebugStringHandler uses ebx esi edi, session, pEvent
     mov     edi, [pEvent]
     mov     [bytesRead], 0
     mov     [textPtr], 0
+
+    mov     edx, [pEvent]
+    stdcall DbgModuleRemove, ebx, [edx + DEBUG_EVENT.uUnloadDll + UNLOAD_DLL_DEBUG_INFO.lpBaseOfDll]
 
     movzx   esi, word [edi + DEBUG_EVENT.uDebugString + OUTPUT_DEBUG_STRING_INFO.nDebugStringLength]
     test    esi, esi

@@ -8,7 +8,7 @@ include 'core.h.asm'
 include 'debug.h.asm'
 
 
-DBG_API_VERSION = 00010002h
+DBG_API_VERSION = 00010003h
 
 
 section '.data' data readable writeable
@@ -84,6 +84,7 @@ proc DbgDestroy uses ebx, session
     invoke  CloseHandle, [ebx + DbgSession.workerThreadHandle]
     mov     [ebx + DbgSession.workerThreadHandle], 0
 .noWorker:
+    stdcall DbgModulesFree, ebx
     invoke  CloseHandle, [ebx + DbgSession.commandEvent]
     invoke  GetProcessHeap
     invoke  HeapFree, eax, NULL, ebx
@@ -145,6 +146,7 @@ proc DbgStart uses ebx edi esi, session, exePath
     mov     [ebx + DbgSession.bpReinsert], eax
     mov     [ebx + DbgSession.bpCount], eax
     mov     [ebx + DbgSession.tempBpAddr], eax
+    mov     [ebx + DbgSession.moduleCount], eax
     invoke  ResetEvent, [ebx + DbgSession.commandEvent]
 
     mov     [ebx + DbgSession.state], DBG_STATE_ACTIVE
@@ -466,6 +468,8 @@ endp
 
 
 include 'worker.c.asm'
+include 'modules.c.asm'
+include 'frames.c.asm'
 
 
 section '.edata' export data readable
@@ -486,7 +490,11 @@ section '.edata' export data readable
         DbgIsBreakpoint, 'DbgIsBreakpoint', \
         DbgRunTo, 'DbgRunTo', \
         DbgReadMemory, 'DbgReadMemory', \
-        DbgGetBaseAddress, 'DbgGetBaseAddress'
+        DbgGetBaseAddress, 'DbgGetBaseAddress',\
+        DbgFindModule, "DbgFindModule",\
+        DbgGetModuleCount, "DbgGetModuleCount",\
+        DbgGetModule, "DbgGetModule",\
+        DbgGetStackFrames, "DbgGetStackFrames"
 
 
 section '.idata' data import readable writeable

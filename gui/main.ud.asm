@@ -20,6 +20,8 @@ DbgIsBreakpoint     dd ?
 DbgRunTo            dd ?
 DbgReadMemory       dd ?
 DbgGetBaseAddress   dd ?
+DbgFindModule       dd ?
+DbgGetStackFrames   dd ?
 DisasmStart         dd ?
 
 coreModule          dd ?

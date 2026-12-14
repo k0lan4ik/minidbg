@@ -55,9 +55,6 @@ stackMode       dd ?
 frameCount      dd ?
 framesData      dd ?
 frameCap        dd ?
-moduleCount     dd ?
-modulesData     dd ?
-moduleCap       dd ?
 
 ; ---------- empty event data ----------
 zeroData        rd 4

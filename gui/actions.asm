@@ -104,9 +104,6 @@ proc LogEvent uses ebx esi edi, slot
     jmp     .endProc
 
 .start:
-    push    ecx
-    stdcall ModulesStart, ecx
-    pop     ecx
     mov     [memInit], 0
     mov     [refresh], 3
     mov     [uiState], DBG_UI_RUNNING
@@ -163,13 +160,9 @@ proc LogEvent uses ebx esi edi, slot
     jmp     .add
 
 .logLoadDll:
-    push    ecx
-    stdcall ModuleAdd, [ebx + EventDataLog.address], ecx
-    pop     ecx
     cinvoke wsprintfW, edi, loadDllFormat, ecx, [ebx + EventDataLog.address]
     jmp     .add
 .logUnloadDll:
-    stdcall ModuleRemove, [ebx + EventDataLog.address]
     cinvoke wsprintfW, edi, unloadDllFormat, [ebx + EventDataLog.address]
     jmp     .add
 .logCreateThread:

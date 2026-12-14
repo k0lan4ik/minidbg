@@ -1,5 +1,5 @@
 # miniDbgCore documentation
-miniDbgCore.dll is the debugger core of MiniDbg: a small 32-bit user-mode debugger engine written in FASM. These pages describe API version 1.2.
+miniDbgCore.dll is the debugger core of MiniDbg: a small 32-bit user-mode debugger engine written in FASM. These pages describe API version 1.3.
 
 ## Start here
 

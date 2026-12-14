@@ -21,6 +21,10 @@ DBG_PATH_MAX_LENGHT = 0x1000
 DBG_MAX_THREADS      = 64
 DBG_MAX_BREAKPOINTS  = 32
 
+DBG_MODULE_MIN_CAP = 16
+DBG_STACK_WALK_BYTES = 0x100000
+
+
 
 struct DbgSession
     structSize          dd ?
@@ -44,6 +48,10 @@ struct DbgSession
 
     eventCallback       dd ?
     eventContext        dd ?
+    
+    modules             dd ?
+    moduleCount         dd ?
+    moduleCap           dd ?
 
     brkptStart          dd ?
 

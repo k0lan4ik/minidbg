@@ -6,7 +6,7 @@ include 'WIN32W.INC'
 include 'resources.h.asm'
 include '../core/core.h.asm'
 
-DBG_API_VERSION = 00010002h
+DBG_API_VERSION = 00010003h
 
 
 section '.data' data readable writeable
@@ -39,6 +39,8 @@ section '.data' data readable writeable
     nameDbgIsBreakpoint     db 'DbgIsBreakpoint', 0
     nameDbgReadMemory       db 'DbgReadMemory', 0
     nameDbgGetBaseAddress   db 'DbgGetBaseAddress', 0
+    nameDbgFindModule       db 'DbgFindModule', 0
+    nameDbgGetStackFrames   db 'DbgGetStackFrames', 0
     nameDisStart            db 'DisStart', 0
 
     coreImports dd nameDbgCreate,           DbgCreate, \
@@ -56,6 +58,8 @@ section '.data' data readable writeable
                    nameDbgRunTo,            DbgRunTo, \
                    nameDbgReadMemory,       DbgReadMemory, \
                    nameDbgGetBaseAddress,   DbgGetBaseAddress, \
+                   nameDbgFindModule,       DbgFindModule, \
+                   nameDbgGetStackFrames,   DbgGetStackFrames, \
                    0, 0
 
     ; ---------- application state ----------

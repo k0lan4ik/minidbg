@@ -28,6 +28,7 @@ EVENT_RESUME_STEP       = 2
 DBG_DLL_PATH_CHARS      = 1024
 DBG_DEBUG_STRING_MAX    = 4096
 
+DBG_MODULE_NAME_CHARS = 64
 
 struct EventDataStart
     PID     dd ?
@@ -83,4 +84,17 @@ struct DbgRegisters
     rFs     dd ?
     rGs     dd ?
     rSs     dd ?
+ends
+
+struct DbgModule
+    modBase     dd ?
+    modSize     dd ?
+    modEntry    dd ?
+    modName     rw DBG_MODULE_NAME_CHARS
+ends
+
+struct DbgFrame
+    frPc        dd ?
+    frSlot      dd ?
+    frBp        dd ?
 ends
