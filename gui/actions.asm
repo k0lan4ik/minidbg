@@ -1,4 +1,4 @@
-; ==================== Debug session ====================
+;  Debug session 
 
 proc ActionOpen uses esi edi, cmd
     local ofn:OPENFILENAME
@@ -265,7 +265,7 @@ proc SetDebugState uses ebx esi edi, uiState
     ret
 endp
 
-; ==================== Panels ====================
+;  Panels 
 
 proc ClearPanels uses esi
     xor     esi, esi
@@ -368,7 +368,7 @@ proc BuildFlagsText uses ebx esi edi, eflags, outBuf
     ret
 endp
 
-; ==================== Execution commands ====================
+;  Execution commands 
 
 proc ActionContinue, cmd
     invoke  DbgResume, [dbgSession]
@@ -493,7 +493,7 @@ proc IsCallText, pText
     ret
 endp
 
-; ==================== Navigation ====================
+;  Navigation 
 
 proc ActionGotoAddress, cmd
     invoke  GetFocus
@@ -798,7 +798,7 @@ proc ActionStackMemory, cmd
     ret
 endp
 
-; ==================== Window commands ====================
+;  Window commands 
 
 proc ActionExit, cmd
     invoke  DestroyWindow, [hMainWnd]

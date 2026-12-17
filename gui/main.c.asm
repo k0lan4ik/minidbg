@@ -11,7 +11,7 @@ DBG_API_VERSION = 00010003h
 
 section '.data' data readable writeable
 
-    ; ---------- application strings ----------
+    ;  application strings 
     className           du 'MiniDbgWindow', 0
     windowTitle         du 'MiniDbg', 0
     dllName             du 'miniDbgCore.dll', 0
@@ -22,7 +22,7 @@ section '.data' data readable writeable
     errorVersionCore    du 'Unsupported miniDbgCore.dll version', 0
     errorCreateDbg      du 'Failed to create a debug session', 0
 
-    ; ---------- core library imports ----------
+    ;  core library imports 
     nameDbgGetApiVersion    db 'DbgGetApiVersion', 0
     nameDbgCreate           db 'DbgCreate', 0
     nameDbgDestroy          db 'DbgDestroy', 0
@@ -62,7 +62,7 @@ section '.data' data readable writeable
                    nameDbgGetStackFrames,   DbgGetStackFrames, \
                    0, 0
 
-    ; ---------- application state ----------
+    ;  application state 
     wc              WNDCLASSEX sizeof.WNDCLASSEX, 0, WindowProc, 0, 0, \
                         NULL, NULL, NULL, COLOR_WINDOW + 1, IDR_MAIN_MENU, \
                         className, NULL
@@ -237,7 +237,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     invoke  DefWindowProcW, [hwnd], [uMsg], [wParam], [lParam]
     jmp     .endProc
 
-; ---------- lifetime ----------
+;  lifetime 
 .create:
     stdcall CreateControls, [hwnd], [wc.hInstance]
     test    eax, eax
@@ -272,7 +272,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     invoke  PostQuitMessage, 0
     jmp     .zero
 
-; ---------- commands ----------
+;  commands 
 .command:
     mov     eax, [wParam]
     and     eax, 0FFFFh
@@ -295,7 +295,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     stdcall ToggleView, eax
     jmp     .zero
 
-; ---------- notifications ----------
+;  notifications 
 .notify:
     mov     ecx, [lParam]
     mov     eax, [ecx + 8]
@@ -332,7 +332,7 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     jnz     .endProc
     jmp     .default
 
-; ---------- panel splitters ----------
+;  panel splitters 
 .setCursor:
     stdcall SplitterSetCursor, [hwnd], [wParam]
     test    eax, eax
@@ -368,12 +368,12 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     mov     [dragIndex], -1
     jmp     .zero
 
-; ---------- core events ----------
+;  core events 
 .dbgEvent:
     stdcall HandleCoreEvent, [lParam]
     jmp     .zero
 
-; ---------- list extension requests ----------
+;  list extension requests 
 .extUp:
     stdcall DisasmExtendUp
     jmp     .zero

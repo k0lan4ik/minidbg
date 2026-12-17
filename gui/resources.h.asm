@@ -1,11 +1,11 @@
-; ---------- resource identifiers ----------
+;  resource identifiers 
 IDR_MAIN_MENU           = 101
 IDR_ACCEL               = 102
 IDD_GOTO                = 201
 IDB_TOOLBAR             = 301
 IDI_MAIN                = 1
 
-; ---------- menu commands ----------
+;  menu commands 
 IDM_FILE_OPEN           = 2001
 IDM_FILE_EXIT           = 2002
 IDM_HELP_ABOUT          = 2003
@@ -34,7 +34,7 @@ IDM_DISASM_HERE         = 2311
 IDM_STACK_DISASM        = 2312
 IDM_STACK_MEMORY        = 2313
 
-; ---------- control identifiers ----------
+;  control identifiers 
 IDC_DISASM_LIST         = 3201
 IDC_REGISTERS_LIST      = 3202
 IDC_MEMORY_LIST         = 3203
@@ -44,13 +44,13 @@ IDC_STATUS_BAR          = 3301
 IDC_TOOLBAR             = 3302
 IDC_GOTO_EDIT           = 3401
 
-; ---------- window styles ----------
+;  window styles 
 LISTVIEW_STYLE          = 0900Dh        ; REPORT + SINGLESEL + SHOWSELALWAYS + OWNERDATA + NOSORTHEADER
 LIST_VIEW_WINDOW_STYLE  = WS_CHILD + WS_VISIBLE + WS_TABSTOP + LISTVIEW_STYLE
 REGISTERS_WINDOW_STYLE  = WS_CHILD + WS_VISIBLE + WS_VSCROLL + LBS_NOINTEGRALHEIGHT
 LOG_WINDOW_STYLE        = REGISTERS_WINDOW_STYLE + WS_HSCROLL
 
-; ---------- toolbar ----------
+;  toolbar 
 TOOLBAR_ICON_SIZE       = 24
 TOOLBAR_ITEMS           = 12
 TOOLBAR_GAP             = 6
@@ -69,7 +69,7 @@ macro tbbtn image, id, style {
     dd  0, -1
 }
 
-; ---------- debugger UI states ----------
+;  debugger UI states 
 DBG_UI_IDLE             = 0
 DBG_UI_RUNNING          = 1
 DBG_UI_PAUSED           = 2
@@ -79,7 +79,7 @@ BTN_RUNNING             = 2
 BTN_PAUSED              = 4
 
 
-; ---------- layout ----------
+;  layout 
 MIN_WINDOW_WIDTH        = 480
 MIN_WINDOW_HEIGHT       = 320
 MIN_PANELS_HEIGHT       = 40
@@ -95,7 +95,7 @@ VIEW_ENTRY_SIZE         = 12
 REG_COUNT               = 16
 LOG_LIMIT               = 5000          ; older log lines are deleted
 
-; ---------- list views ----------
+;  list views 
 LVX_EX_STYLE            = 010020h       ; FULLROWSELECT + DOUBLEBUFFER
 
 LVX_GETITEMCOUNT        = 1004h
@@ -134,7 +134,7 @@ COLOR_ROW_EIP           = 00FFE8CCh
 COLOR_ROW_BP            = 00D0D0FFh
 COLOR_ROW_EIP_BP        = 00A0C8FFh
 
-; ---------- custom window messages ----------
+;  custom window messages 
 WM_DBG_UP               = 8001h
 WM_DBG_DOWN             = 8002h
 WM_DBG_MEM              = 8003h
@@ -146,7 +146,7 @@ PENDING_DOWN            = 2
 PENDING_MEM             = 4
 PENDING_REBUILD         = 8
 
-; ---------- disassembly cache ----------
+;  disassembly cache 
 CE_ADDR                 = 0
 CE_LEN                  = 4
 CE_BYTES                = 8
@@ -165,7 +165,7 @@ DISASM_CTX_LINES        = 5
 BACK_BYTES              = 256
 BACK_SKIP               = 4
 
-; ---------- memory and stack ----------
+;  memory and stack 
 MEM_CACHE_BYTES         = 65536
 MEM_ROWS                = 4096
 MEM_PRE_BYTES           = 4096
@@ -174,7 +174,7 @@ MEM_CHUNKS              = 256
 MEM_EDGE_ROWS           = 16
 STACK_BYTES             = 4096
 
-; ---------- call frames and modules ----------
+;  call frames and modules 
 FRAME_LIMIT             = 16384
 BUF_MIN_CAP             = 16
 FRAME_ENTRY             = 12

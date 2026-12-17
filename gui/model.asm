@@ -1,4 +1,4 @@
-; ==================== Model memory ====================
+;  Model memory 
 
 proc ModelInit uses ebx
     invoke  GetProcessHeap
@@ -126,7 +126,7 @@ proc ResetModel uses esi
     ret
 endp
 
-; ==================== Instruction decoding ====================
+;  Instruction decoding 
 
 proc DecodeInsn uses ebx esi edi, pCode, avail, pText
     mov     edi, [pText]
@@ -387,7 +387,7 @@ proc DecodeRegion uses ebx esi edi, startAddr, stopAddr, maxLines, pDest
     ret
 endp
 
-; ==================== Disassembly cache ====================
+;  Disassembly cache 
 
 proc CodeFindIndex uses esi, address
     mov     esi, [codeCache]
@@ -542,7 +542,7 @@ proc CodeVerifyEntry uses ebx esi edi, pEntry
     ret
 endp
 
-; ==================== Disassembly view ====================
+;  Disassembly view 
 
 proc DisasmShowAt uses ebx esi, address, ctx
     stdcall CodeFindIndex, [address]
@@ -701,7 +701,7 @@ proc DisasmRebuildView uses ebx esi
     ret
 endp
 
-; ==================== Memory view ====================
+;  Memory view 
 
 proc MemEnsureChunk uses ebx esi, chunkIndex
     mov     ebx, [chunkIndex]
@@ -783,7 +783,7 @@ proc MemoryMaybeRecenter uses ebx esi
     ret
 endp
 
-; ==================== Stack and call frames ====================
+;  Stack and call frames 
 
 proc StackLoad uses ebx, espValue
     mov     eax, [espValue]
@@ -834,7 +834,7 @@ proc BuildFrames uses ebx, pRegs
     ret
 endp
 
-; ==================== Modules ====================
+;  Modules 
 
 proc FormatLocation uses ebx, pc, pOut
     local modInfo:DbgModule
