@@ -436,8 +436,13 @@ proc HandleListNotify uses ebx esi edi, pHdr
     cmp     eax, LVX_NOTIFY_DBLCLK
     jne     .done
     cmp     ebx, IDC_DISASM_LIST
-    jne     .done
+    jne     .dblMemory
     stdcall ToggleBreakpointAtSelection, 0
+    jmp     .done
+.dblMemory:
+    cmp     ebx, IDC_MEMORY_LIST
+    jne     .done
+    stdcall EditBytesOf, [hMemoryList]
     jmp     .done
 
 .dispInfo:

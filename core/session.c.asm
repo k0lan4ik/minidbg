@@ -245,6 +245,10 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     cmp     [ebx + DbgSession.stopReason], DBG_STOP_REASON_NONE
     jne     .notInitial
     mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_INITIAL_BREAKPOINT
+    test    [ebx + DbgSession.options], DBG_OPT_BREAK_AT_ENTRY
+    jz      @F
+    stdcall BpSetEntry, ebx                 ; the next Continue runs to the entry point
+@@:
     mov     eax, [edi + DEBUG_EVENT.dwThreadId]
     jmp     .stopHere
 
@@ -253,14 +257,28 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
                   EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
     mov     eax, [ebx + DbgSession.tempBpAddr]
     test    eax, eax
-    jz      .checkUser
+    jz      .checkEntry
     cmp     edx, eax
-    jne     .checkUser
+    jne     .checkEntry
     stdcall BpClearTemp, ebx
     mov     edx, [edi + DEBUG_EVENT.uException + \
                   EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
     stdcall ThreadSetEip, ebx, [edi + DEBUG_EVENT.dwThreadId], edx
     mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_TEMP
+    mov     eax, [edi + DEBUG_EVENT.dwThreadId]
+    jmp     .stopHere
+
+.checkEntry:
+    mov     eax, [ebx + DbgSession.entryBpAddr]
+    test    eax, eax
+    jz      .checkUser
+    cmp     edx, eax
+    jne     .checkUser
+    stdcall BpClearEntry, ebx
+    mov     edx, [edi + DEBUG_EVENT.uException + \
+                  EXCEPTION_DEBUG_INFO.ExceptionRecord + EXCEPTION_RECORD.ExceptionAddress]
+    stdcall ThreadSetEip, ebx, [edi + DEBUG_EVENT.dwThreadId], edx
+    mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_ENTRY
     mov     eax, [edi + DEBUG_EVENT.dwThreadId]
     jmp     .stopHere
 
@@ -286,6 +304,27 @@ proc ExeptionDebugHandler uses ebx esi edi, session, pEvent
     jmp     .stopHere
 
 .isSingleStep:
+    stdcall HwCheckHit, ebx, [edi + DEBUG_EVENT.dwThreadId]
+    test    eax, eax
+    jz      .noHardware
+
+    mov     esi, DBG_CONTINUE
+    cmp     [ebx + DbgSession.stepPending], 0
+    je      .hardwareStop
+    mov     [ebx + DbgSession.stepPending], 0           ; the step that was running ends here
+    cmp     [ebx + DbgSession.bpReinsert], 0
+    je      @F
+    stdcall BpWriteInt3, ebx, [ebx + DbgSession.bpReinsert]
+    mov     [ebx + DbgSession.bpReinsert], 0
+@@:
+    mov     [ebx + DbgSession.stepSilent], 0
+    stdcall ThreadClearTrap, ebx, [edi + DEBUG_EVENT.dwThreadId]
+.hardwareStop:
+    mov     [ebx + DbgSession.stopReason], DBG_STOP_REASON_HARDWARE
+    mov     eax, [edi + DEBUG_EVENT.dwThreadId]
+    jmp     .stopHere
+
+.noHardware:
     cmp     [ebx + DbgSession.stepPending], 0
     je      .log
     mov     eax, [edi + DEBUG_EVENT.dwThreadId]
@@ -344,6 +383,9 @@ proc CreateThreadDebugHandler uses ebx, session, pEvent
     mov     edx, [pEvent]
     stdcall ThreadAdd, ebx, [edx + DEBUG_EVENT.dwThreadId], \
             [edx + DEBUG_EVENT.uCreateThread + CREATE_THREAD_DEBUG_INFO.hThread]
+
+    mov     edx, [pEvent]
+    stdcall HwApplyNewThread, ebx, [edx + DEBUG_EVENT.uCreateThread + CREATE_THREAD_DEBUG_INFO.hThread]
 
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataLog
@@ -519,6 +561,9 @@ endp
 proc UnloadDllDebugHandler uses ebx, session, pEvent
     mov     ebx, [session]
 
+    mov     edx, [pEvent]
+    stdcall DbgModuleRemove, ebx, [edx + DEBUG_EVENT.uUnloadDll + UNLOAD_DLL_DEBUG_INFO.lpBaseOfDll]
+
     invoke  GetProcessHeap
     invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, sizeof.EventDataLog
     test    eax, eax
@@ -550,9 +595,6 @@ proc OutputDebugStringHandler uses ebx esi edi, session, pEvent
     mov     edi, [pEvent]
     mov     [bytesRead], 0
     mov     [textPtr], 0
-
-    mov     edx, [pEvent]
-    stdcall DbgModuleRemove, ebx, [edx + DEBUG_EVENT.uUnloadDll + UNLOAD_DLL_DEBUG_INFO.lpBaseOfDll]
 
     movzx   esi, word [edi + DEBUG_EVENT.uDebugString + OUTPUT_DEBUG_STRING_INFO.nDebugStringLength]
     test    esi, esi
@@ -728,27 +770,6 @@ proc BpSetTemp uses ebx, session, address
 endp
 
 
-proc BpFind uses ebx esi, session, address
-    mov     ebx, [session]
-    mov     ecx, [ebx + DbgSession.bpCount]
-    lea     esi, [ebx + DbgSession.bps]
-    mov     edx, [address]
-    xor     eax, eax
-.loop:
-    cmp     eax, ecx
-    jae     .none
-    cmp     [esi + eax * 8], edx
-    je      .found
-    inc     eax
-    jmp     .loop
-.found:
-    ret
-.none:
-    mov     eax, -1
-    ret
-endp
-
-
 proc BpWriteByte uses ebx, session, address, value
     local   patch:DWORD
     local   bytesWritten:DWORD
@@ -774,30 +795,6 @@ endp
 
 proc BpWriteInt3 uses ebx, session, address
     stdcall BpWriteByte, [session], [address], 0xCC
-    ret
-endp
-
-
-proc BpMaskBuffer uses ebx esi edi, session, baseAddr, pBuf, count
-    mov     ebx, [session]
-    mov     ecx, [ebx + DbgSession.bpCount]
-    lea     esi, [ebx + DbgSession.bps]
-.loop:
-    test    ecx, ecx
-    jz      .endProc
-    mov     eax, [esi]
-    sub     eax, [baseAddr]
-    cmp     eax, [count]
-    jae     .next
-    mov     edx, [esi + 4]
-    mov     edi, [pBuf]
-    mov     [edi + eax], dl
-.next:
-    add     esi, 8
-    dec     ecx
-    jmp     .loop
-.endProc:
-    xor     eax, eax
     ret
 endp
 

@@ -102,12 +102,15 @@ proc ModelFree
     stdcall FreeBlock, chunkOk
     stdcall FreeBlock, stackData
     stdcall FreeBlock, framesData
+    stdcall FreeBlock, bpInfoData
     xor     eax, eax
     mov     [codeCount], eax
     mov     [codeCap], eax
     mov     [stackRows], eax
     mov     [frameCount], eax
     mov     [frameCap], eax
+    mov     [bpInfoCap], eax
+    mov     [bpInfoCount], eax
     ret
 endp
 
@@ -123,6 +126,14 @@ proc ResetModel uses esi
     invoke  SendMessageW, [hMemoryList], LVX_SETITEMCOUNT, esi, esi
     invoke  SendMessageW, [hStackList], LVX_SETITEMCOUNT, esi, esi
     mov     eax, esi
+    ret
+endp
+
+proc ReadDword, address, pValue
+    invoke  DbgReadMemory, [dbgSession], [address], [pValue], 4
+    cmp     eax, 4
+    sete    al
+    movzx   eax, al
     ret
 endp
 

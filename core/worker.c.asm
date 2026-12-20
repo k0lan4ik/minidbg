@@ -116,6 +116,7 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
     mov     [ebx + DbgSession.bpReinsert], eax
     mov     [ebx + DbgSession.bpCount], eax
     mov     [ebx + DbgSession.tempBpAddr], eax
+    mov     [ebx + DbgSession.entryBpAddr], eax
     mov     [ebx + DbgSession.threadCount], eax
 
     cmp     [ebx + DbgSession.exePath], 0
@@ -242,7 +243,8 @@ proc BpStepOver uses ebx esi edi, session, silent
     stdcall BpFind, ebx, [ctx.Eip]
     cmp     eax, -1
     je      .no
-    lea     edi, [ebx + DbgSession.bps + eax * 8]
+    mov     edi, [ebx + DbgSession.bps]
+    lea     edi, [edi + eax * 8]
 
     stdcall BpWriteByte, ebx, [edi], [edi + 4]
     test    eax, eax

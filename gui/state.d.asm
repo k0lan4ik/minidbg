@@ -22,3 +22,6 @@ logHeightPref   dd 110
 
 ;  memory 
 memEpoch        dd 1
+
+;  options 
+optBreakEntry   dd 1

@@ -25,6 +25,13 @@ proc ActionOpen uses esi edi, cmd
     test    eax, eax
     jz      .endProc
 
+    xor     eax, eax
+    cmp     [optBreakEntry], 0
+    je      @F
+    mov     eax, DBG_OPT_BREAK_AT_ENTRY
+@@:
+    invoke  DbgSetOptions, [dbgSession], eax
+
     lea     eax, [filePath]
     invoke  DbgStart, [dbgSession], eax
     test    eax, eax
@@ -115,7 +122,7 @@ proc LogEvent uses ebx esi edi, slot
     mov     [uiState], DBG_UI_PAUSED
     mov     [refresh], 1
     mov     eax, [ebx + EventDataPause.reasone]
-    cmp     eax, 6
+    cmp     eax, PAUSE_REASON_MAX
     jbe     @F
     xor     eax, eax
 @@:
@@ -280,35 +287,13 @@ endp
 
 proc RefreshPanels uses ebx esi edi, resetView
     local regs:DbgRegisters
-    local flagText[12]:WORD
-    local line[48]:WORD
 
     lea     edi, [regs]
     invoke  DbgGetRegisters, [dbgSession], edi
     test    eax, eax
     jz      .endProc
 
-    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, FALSE, 0
-    invoke  SendMessageW, [hRegistersList], LB_RESETCONTENT, 0, 0
-    xor     ebx, ebx
-.regLoop:
-    mov     eax, [regTable + ebx * 8]
-    mov     edx, [regTable + ebx * 8 + 4]
-    mov     ecx, [edi + edx]
-    lea     esi, [line]
-    cinvoke wsprintfW, esi, regFormat, eax, ecx
-    invoke  SendMessageW, [hRegistersList], LB_ADDSTRING, 0, esi
-    inc     ebx
-    cmp     ebx, REG_COUNT
-    jb      .regLoop
-
-    lea     esi, [flagText]
-    stdcall BuildFlagsText, [edi + DbgRegisters.rEflags], esi
-    lea     ecx, [line]
-    cinvoke wsprintfW, ecx, flagsFormat, esi
-    lea     ecx, [line]
-    invoke  SendMessageW, [hRegistersList], LB_ADDSTRING, 0, ecx
-    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, TRUE, 0
+    stdcall FillRegisters, edi
 
     stdcall BuildFrames, edi
     stdcall StackLoad, [edi + DbgRegisters.rEsp]
@@ -345,6 +330,51 @@ proc RefreshPanels uses ebx esi edi, resetView
     xor     eax, eax
     ret
 endp
+
+; Fills the registers list. The registers go in groups, a blank row separates the groups.
+; The item data of a row is the register index, REG_COUNT for the FLAGS row, -1 for a separator.
+proc FillRegisters uses ebx esi edi, pRegs
+    local flagText[12]:WORD
+    local line[48]:WORD
+
+    mov     edi, [pRegs]
+    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, FALSE, 0
+    invoke  SendMessageW, [hRegistersList], LB_RESETCONTENT, 0, 0
+    xor     ebx, ebx
+.regLoop:
+    mov     eax, REG_GROUP_STARTS
+    bt      eax, ebx
+    jnc     @F
+    invoke  SendMessageW, [hRegistersList], LB_ADDSTRING, 0, emptyText
+    invoke  SendMessageW, [hRegistersList], LB_SETITEMDATA, eax, -1
+@@:
+    mov     eax, [regTable + ebx * 8]
+    mov     edx, [regTable + ebx * 8 + 4]
+    mov     ecx, [edi + edx]
+    lea     esi, [line]
+    cinvoke wsprintfW, esi, regFormat, eax, ecx
+    invoke  SendMessageW, [hRegistersList], LB_ADDSTRING, 0, esi
+    invoke  SendMessageW, [hRegistersList], LB_SETITEMDATA, eax, ebx
+
+    cmp     ebx, REG_INDEX_EFL
+    jne     .next
+    lea     esi, [flagText]
+    stdcall BuildFlagsText, [edi + DbgRegisters.rEflags], esi
+    lea     ecx, [line]
+    cinvoke wsprintfW, ecx, flagsFormat, esi
+    lea     ecx, [line]
+    invoke  SendMessageW, [hRegistersList], LB_ADDSTRING, 0, ecx
+    invoke  SendMessageW, [hRegistersList], LB_SETITEMDATA, eax, REG_COUNT
+.next:
+    inc     ebx
+    cmp     ebx, REG_COUNT
+    jb      .regLoop
+
+    invoke  SendMessageW, [hRegistersList], WM_SETREDRAW, TRUE, 0
+    xor     eax, eax
+    ret
+endp
+
 
 proc BuildFlagsText uses ebx esi edi, eflags, outBuf
     mov     edi, [outBuf]
@@ -806,8 +836,4 @@ proc ActionExit, cmd
     ret
 endp
 
-proc ActionAbout, cmd
-    invoke  MessageBoxW, [hMainWnd], aboutText, aboutTitle, MB_OK + MB_ICONINFORMATION
-    xor     eax, eax
-    ret
-endp
+

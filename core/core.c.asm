@@ -8,7 +8,7 @@ include 'core.h.asm'
 include 'debug.h.asm'
 
 
-DBG_API_VERSION = 00010003h
+DBG_API_VERSION = 00010004h
 
 
 section '.data' data readable writeable
@@ -85,6 +85,7 @@ proc DbgDestroy uses ebx, session
     mov     [ebx + DbgSession.workerThreadHandle], 0
 .noWorker:
     stdcall DbgModulesFree, ebx
+    stdcall BpListFree, ebx
     invoke  CloseHandle, [ebx + DbgSession.commandEvent]
     invoke  GetProcessHeap
     invoke  HeapFree, eax, NULL, ebx
@@ -146,7 +147,12 @@ proc DbgStart uses ebx edi esi, session, exePath
     mov     [ebx + DbgSession.bpReinsert], eax
     mov     [ebx + DbgSession.bpCount], eax
     mov     [ebx + DbgSession.tempBpAddr], eax
+    mov     [ebx + DbgSession.entryBpAddr], eax
     mov     [ebx + DbgSession.moduleCount], eax
+    lea     edi, [ebx + DbgSession.hwKind]                  ; hwKind, hwAddr and hwSize follow each other
+    mov     ecx, DBG_MAX_HW_BREAKPOINTS * 3
+    cld
+    rep     stosd
     invoke  ResetEvent, [ebx + DbgSession.commandEvent]
 
     mov     [ebx + DbgSession.state], DBG_STATE_ACTIVE
@@ -380,7 +386,8 @@ proc DbgReadMemory uses ebx, session, readAddress, pBuffer, byteCount
 endp
 
 
-proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
+; Sets or removes a software breakpoint (int3) at the address.
+proc DbgToggleBreakpoint uses ebx esi, session, bpAddress
     local   orig:DWORD
     local   bytesRead:DWORD
 
@@ -396,22 +403,13 @@ proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
     je      .add
 
     mov     esi, eax
-    lea     edi, [ebx + DbgSession.bps + esi * 8]
-    stdcall BpWriteByte, ebx, [bpAddress], [edi + 4]
-    dec     [ebx + DbgSession.bpCount]
-    mov     ecx, [ebx + DbgSession.bpCount]
-    lea     edx, [ebx + DbgSession.bps + ecx * 8]
-    mov     eax, [edx]
-    mov     [edi], eax
-    mov     eax, [edx + 4]
-    mov     [edi + 4], eax
+    mov     ecx, [ebx + DbgSession.bps]
+    stdcall BpWriteByte, ebx, [bpAddress], [ecx + esi * 8 + 4]
+    stdcall BpListRemove, ebx, esi
     mov     eax, TRUE
     jmp     .endProc
 
 .add:
-    cmp     [ebx + DbgSession.bpCount], DBG_MAX_BREAKPOINTS
-    jae     .fail
-
     mov     [orig], 0
     mov     [bytesRead], 0
     lea     ecx, [bytesRead]
@@ -423,17 +421,17 @@ proc DbgToggleBreakpoint uses ebx esi edi, session, bpAddress
     cmp     [bytesRead], 1
     jne     .fail
 
-    stdcall BpWriteInt3, ebx, [bpAddress]
+    stdcall BpListAdd, ebx, [bpAddress], [orig]
     test    eax, eax
     jz      .fail
-
-    mov     ecx, [ebx + DbgSession.bpCount]
-    lea     edx, [ebx + DbgSession.bps + ecx * 8]
-    mov     eax, [bpAddress]
-    mov     [edx], eax
-    mov     eax, [orig]
-    mov     [edx + 4], eax
-    inc     [ebx + DbgSession.bpCount]
+    stdcall BpWriteInt3, ebx, [bpAddress]
+    test    eax, eax
+    jnz     .added
+    mov     eax, [ebx + DbgSession.bpCount]
+    dec     eax
+    stdcall BpListRemove, ebx, eax                  ; 0xCC could not be written
+    jmp     .fail
+.added:
     mov     eax, TRUE
     jmp     .endProc
 
@@ -453,6 +451,8 @@ proc DbgGetBaseAddress uses ebx, session
     ret
 endp
 
+
+; TRUE if a software breakpoint or a hardware execution breakpoint is set at the address.
 proc DbgIsBreakpoint uses ebx, session, address
     xor     eax, eax
     mov     ebx, [session]
@@ -460,8 +460,24 @@ proc DbgIsBreakpoint uses ebx, session, address
     jz      .endProc
     stdcall BpFind, ebx, [address]
     cmp     eax, -1
-    setne   al
-    movzx   eax, al
+    jne     .yes
+    xor     ecx, ecx
+.hardware:
+    cmp     ecx, DBG_MAX_HW_BREAKPOINTS
+    jae     .no
+    cmp     [ebx + DbgSession.hwKind + ecx * 4], DBG_BP_HW_EXEC
+    jne     .next
+    mov     eax, [ebx + DbgSession.hwAddr + ecx * 4]
+    cmp     eax, [address]
+    je      .yes
+.next:
+    inc     ecx
+    jmp     .hardware
+.yes:
+    mov     eax, TRUE
+    jmp     .endProc
+.no:
+    xor     eax, eax
 .endProc:
     ret
 endp
@@ -470,6 +486,8 @@ endp
 include 'worker.c.asm'
 include 'modules.c.asm'
 include 'frames.c.asm'
+include 'edit.c.asm'
+include 'breakpoints.c.asm'
 
 
 section '.edata' export data readable
@@ -481,20 +499,27 @@ section '.edata' export data readable
         DbgStart, 'DbgStart', \
         DbgSetEventCallback, 'DbgSetEventCallback', \
         DbgFreeEvent, 'DbgFreeEvent', \
+        DbgSetOptions, 'DbgSetOptions', \
         DbgResume, 'DbgResume', \
         DbgStep, 'DbgStep', \
         DbgPause, 'DbgPause', \
         DbgStop, 'DbgStop', \
         DbgGetRegisters, 'DbgGetRegisters', \
+        DbgSetRegisters, 'DbgSetRegisters', \
+        DbgReadMemory, 'DbgReadMemory', \
+        DbgWriteMemory, 'DbgWriteMemory', \
+        DbgRunTo, 'DbgRunTo', \
         DbgToggleBreakpoint, 'DbgToggleBreakpoint', \
         DbgIsBreakpoint, 'DbgIsBreakpoint', \
-        DbgRunTo, 'DbgRunTo', \
-        DbgReadMemory, 'DbgReadMemory', \
-        DbgGetBaseAddress, 'DbgGetBaseAddress',\
-        DbgFindModule, "DbgFindModule",\
-        DbgGetModuleCount, "DbgGetModuleCount",\
-        DbgGetModule, "DbgGetModule",\
-        DbgGetStackFrames, "DbgGetStackFrames"
+        DbgGetBreakpointCount, 'DbgGetBreakpointCount', \
+        DbgGetBreakpoints, 'DbgGetBreakpoints', \
+        DbgSetHwBreakpoint, 'DbgSetHwBreakpoint', \
+        DbgRemoveHwBreakpoint, 'DbgRemoveHwBreakpoint', \
+        DbgGetBaseAddress, 'DbgGetBaseAddress', \
+        DbgFindModule, 'DbgFindModule', \
+        DbgGetModuleCount, 'DbgGetModuleCount', \
+        DbgGetModule, 'DbgGetModule', \
+        DbgGetStackFrames, 'DbgGetStackFrames'
 
 
 section '.idata' data import readable writeable

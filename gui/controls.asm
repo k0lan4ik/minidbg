@@ -536,6 +536,13 @@ proc UpdateViewMenu uses ebx esi edi, hwnd
 @@:
     invoke  CheckMenuItem, ebx, IDM_VIEW_FRAMES, ecx
 
+    mov     ecx, MF_UNCHECKED
+    cmp     [optBreakEntry], 0
+    je      @F
+    mov     ecx, MF_CHECKED
+@@:
+    invoke  CheckMenuItem, ebx, IDM_DEBUG_ENTRY, ecx
+
 .endProc:
     xor     eax, eax
     ret
@@ -576,6 +583,11 @@ proc ShowContextMenu uses ebx esi edi, hwnd, hCtl, lParam
     mov     esi, stackMenuTable
     cmp     eax, [hStackList]
     je      .have
+    cmp     eax, [hRegistersList]
+    jne     @F
+    stdcall ShowRegisterMenu, [hwnd], [lParam]
+    ret
+@@:
     xor     eax, eax
     ret
 

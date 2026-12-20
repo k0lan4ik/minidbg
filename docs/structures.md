@@ -114,3 +114,13 @@ Filled by [DbgGetStackFrames](api/DbgGetStackFrames.md). Size: 12 bytes.
 | 0 | `frPc` | Instruction address. For frame `0` it is `EIP`, for the others a return address |
 | 4 | `frSlot` | Address of the stack slot that holds the return address, `0` for frame `0` |
 | 8 | `frBp` | Value of `EBP` in this frame |
+
+## DbgBreakpointInfo
+
+Filled by [DbgGetBreakpoints](api/DbgGetBreakpoints.md). Size: 12 bytes.
+
+| Offset | Field | Description |
+|---|---|---|
+| 0 | `bpiAddress` | Address of the breakpoint |
+| 4 | `bpiKind` | `DBG_BP_SOFTWARE` (0), `DBG_BP_HW_EXEC` (1), `DBG_BP_HW_WRITE` (2) or `DBG_BP_HW_ACCESS` (3) |
+| 8 | `bpiSize` | Watched size in bytes: `1` for software and execution breakpoints, `1`, `2` or `4` for data breakpoints |

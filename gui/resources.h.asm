@@ -2,6 +2,11 @@
 IDR_MAIN_MENU           = 101
 IDR_ACCEL               = 102
 IDD_GOTO                = 201
+IDD_EDIT_REG            = 202
+IDD_EDIT_BYTES          = 203
+IDD_BREAKPOINTS         = 204
+IDD_HWBP                = 205
+IDD_ABOUT               = 206
 IDB_TOOLBAR             = 301
 IDI_MAIN                = 1
 
@@ -25,6 +30,9 @@ IDM_DEBUG_STOP          = 2205
 IDM_DEBUG_STEPOVER      = 2206
 IDM_DEBUG_RUNTO         = 2207
 IDM_DEBUG_TOGGLEBP      = 2208
+IDM_DEBUG_BREAKPOINTS   = 2209
+IDM_DEBUG_ENTRY         = 2210
+IDM_DEBUG_HWBP          = 2211
 
 IDM_GOTO_ADDR           = 2301
 IDM_GOTO_DATA           = 2302
@@ -33,6 +41,11 @@ IDM_DISASM_EIP          = 2310
 IDM_DISASM_HERE         = 2311
 IDM_STACK_DISASM        = 2312
 IDM_STACK_MEMORY        = 2313
+IDM_EDIT_BYTES          = 2314
+IDM_REG_EDIT            = 2320
+IDM_REG_FOLLOW_DISASM   = 2321
+IDM_REG_FOLLOW_MEMORY   = 2322
+IDM_REG_FLAG_FIRST      = 2330          ; 9 consecutive identifiers, one per flag
 
 ;  control identifiers 
 IDC_DISASM_LIST         = 3201
@@ -43,11 +56,29 @@ IDC_LOG_LIST            = 3205
 IDC_STATUS_BAR          = 3301
 IDC_TOOLBAR             = 3302
 IDC_GOTO_EDIT           = 3401
+IDC_EDIT_LABEL          = 3402
+IDC_EDIT_VALUE          = 3403
+IDC_EDIT_ADDR           = 3404
+IDC_EDIT_HEX            = 3405
+IDC_BP_LIST             = 3410
+IDC_BP_REMOVE           = 3412
+IDC_BP_CLEAR            = 3413
+IDC_BP_ADDHW            = 3414
+IDC_HW_ADDR             = 3420
+IDC_ABOUT_ICON          = 3430
+IDC_ABOUT_API           = 3431
+IDC_ABOUT_LINK          = 3432
+IDC_HW_EXEC             = 3421          ; the three type buttons are consecutive
+IDC_HW_WRITE            = 3422
+IDC_HW_ACCESS           = 3423
+IDC_HW_SIZE1            = 3425          ; the three size buttons are consecutive
+IDC_HW_SIZE2            = 3426
+IDC_HW_SIZE4            = 3427
 
 ;  window styles 
 LISTVIEW_STYLE          = 0900Dh        ; REPORT + SINGLESEL + SHOWSELALWAYS + OWNERDATA + NOSORTHEADER
 LIST_VIEW_WINDOW_STYLE  = WS_CHILD + WS_VISIBLE + WS_TABSTOP + LISTVIEW_STYLE
-REGISTERS_WINDOW_STYLE  = WS_CHILD + WS_VISIBLE + WS_VSCROLL + LBS_NOINTEGRALHEIGHT
+REGISTERS_WINDOW_STYLE  = WS_CHILD + WS_VISIBLE + WS_VSCROLL + LBS_NOINTEGRALHEIGHT + LBS_NOTIFY
 LOG_WINDOW_STYLE        = REGISTERS_WINDOW_STYLE + WS_HSCROLL
 
 ;  toolbar 
@@ -93,6 +124,23 @@ VIEW_COUNT              = 5
 VIEW_ENTRY_SIZE         = 12
 
 REG_COUNT               = 16
+EDITABLE_REGS           = 10            ; EAX..EDI, EIP, EFL
+REG_INDEX_EIP           = 8
+REG_GROUP_STARTS        = 0640h         ; a separator before register 6 (pointers), 9 (flags) and 10 (segments)
+REG_INDEX_EFL           = 9
+FLAG_COUNT              = 9
+FLAG_TF_INDEX           = 5
+FLAG_IF_INDEX           = 6
+EDITX_LIMITTEXT         = 0C5h          ; EM_SETLIMITTEXT
+EDITX_GWL_WNDPROC       = -4
+EDIT_MAX_BYTES          = 64
+BP_INFO_SIZE            = 12            ; sizeof.DbgBreakpointInfo
+PAUSE_REASON_MAX        = 8
+BST_CHECKED             = 1
+LVX_DELETEALLITEMS      = 1009h
+LVX_INSERTITEMW         = 104Dh
+LVX_SETITEMTEXTW        = 1074h
+EDIT_HEX_CHARS          = 256
 LOG_LIMIT               = 5000          ; older log lines are deleted
 
 ;  list views 

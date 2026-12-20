@@ -69,6 +69,13 @@ commandTable dd IDM_DEBUG_START,    ActionOpen, \
                 IDM_STACK_DISASM,   ActionStackDisasm, \
                 IDM_STACK_MEMORY,   ActionStackMemory, \
                 IDM_VIEW_FRAMES,    ToggleStackMode, \
+                IDM_EDIT_BYTES,     EditBytesAction, \
+                IDM_DEBUG_BREAKPOINTS, ShowBreakpointsDialog, \
+                IDM_DEBUG_ENTRY,       ToggleBreakEntry, \
+                IDM_DEBUG_HWBP,        HwBreakpointAction, \
+                IDM_REG_EDIT,          RegEditAction, \
+                IDM_REG_FOLLOW_DISASM, RegFollowDisasmAction, \
+                IDM_REG_FOLLOW_MEMORY, RegFollowMemoryAction, \
                 0, 0
 
 ;  status bar, dialogs, about 
@@ -81,15 +88,16 @@ exeFilter       du 'Executable files (*.exe)', 0, '*.exe', 0, \
 
 errorStartText      du 'Failed to start debugging', 0
 invalidAddressText  du 'Invalid address. Enter up to 8 hex digits.', 0
+invalidValueText    du 'Invalid value. Enter up to 8 hex digits.', 0
+invalidBytesText    du 'Enter 1 to 64 bytes in hex, separated by spaces.', 0
+hwFailedText        du 'Failed to set the hardware breakpoint. At most 4 can be set.', 0
+hwAlignText         du 'The address must be aligned to the size.', 0
+writeFailedText     du 'Failed to write to the target memory.', 0
+registerFailedText  du 'Failed to change the register.', 0
 
-aboutTitle      du 'About MiniDbg', 0
-aboutText       du 'MiniDbg', 13, 10, \
-                   'A simple x86 debugger written in FASM.', 13, 10, 13, 10, \
-                   'F2  Toggle breakpoint', 13, 10, \
-                   'F4  Run to cursor', 13, 10, \
-                   'F7  Step', 13, 10, \
-                   'F8  Step over', 13, 10, \
-                   'F9  Continue', 0
+githubUrl       du 'https://github.com/k0lan4ik/minidbg', 0
+openVerb        du 'open', 0
+apiFormat       du 'Core API version %u.%u', 0
 
 ;  event log 
 startFormat           du 'Start: start %s. PID %u, main thread %u', 0
@@ -115,10 +123,12 @@ reasonStep        du 'step', 0
 reasonBreakpoint  du 'breakpoint', 0
 reasonException   du 'exception', 0
 reasonTemp        du 'run to', 0
+reasonEntry       du 'entry point', 0
+reasonHardware    du 'hardware breakpoint', 0
 
 pauseReasonTable  dd reasonUnknown, reasonInitial, reasonManual, \
                      reasonStep, reasonBreakpoint, reasonException, \
-                     reasonTemp
+                     reasonTemp, reasonEntry, reasonHardware
 
 ;  registers 
 regFormat         du '%s  %08X', 0
@@ -141,14 +151,15 @@ regNameFs         du 'FS ', 0
 regNameGs         du 'GS ', 0
 regNameSs         du 'SS ', 0
 
+; Display order: general (0-5), pointers (6-8), flags (9), segments (10-15).
 regTable dd regNameEax,    DbgRegisters.rEax,    \
+            regNameEbx,    DbgRegisters.rEbx,    \
             regNameEcx,    DbgRegisters.rEcx,    \
             regNameEdx,    DbgRegisters.rEdx,    \
-            regNameEbx,    DbgRegisters.rEbx,    \
-            regNameEsp,    DbgRegisters.rEsp,    \
-            regNameEbp,    DbgRegisters.rEbp,    \
             regNameEsi,    DbgRegisters.rEsi,    \
             regNameEdi,    DbgRegisters.rEdi,    \
+            regNameEbp,    DbgRegisters.rEbp,    \
+            regNameEsp,    DbgRegisters.rEsp,    \
             regNameEip,    DbgRegisters.rEip,    \
             regNameEflags, DbgRegisters.rEflags, \
             regNameCs,     DbgRegisters.rCs,     \
@@ -172,8 +183,11 @@ hdrComment      du 'Comment', 0
 hdrFrame        du 'Frame (EBP)', 0
 hdrPc           du 'Address', 0
 hdrLocation     du 'Location', 0
+hdrType         du 'Type', 0
+hdrSize         du 'Size', 0
 
 columnsCode     dd 4, hdrMarker, 36, hdrAddress, 90, hdrHexDump, 200, hdrDisasm, 540
+columnsBp       dd 4, hdrAddress, 80, hdrType, 100, hdrSize, 45, hdrLocation, 200
 columnsMemory   dd 3, hdrAddress, 90, hdrHexDump, 400, hdrAscii, 160
 columnsStack    dd 3, hdrAddress, 120, hdrValue, 90, hdrComment, 520
 
@@ -203,11 +217,47 @@ ctxFrames           du 'Toggle call stack view', 0
 ctxToggleBp         du 'Toggle breakpoint', 9, 'F2', 0
 ctxRunTo            du 'Run to cursor', 9, 'F4', 0
 ctxStepOver         du 'Step over', 9, 'F8', 0
+ctxEditBytes        du 'Edit bytes...', 0
+ctxHwBp             du 'Hardware breakpoint...', 0
+
+kindSoftware        du 'Software', 0
+kindHwExec          du 'HW execute', 0
+kindHwWrite         du 'HW write', 0
+kindHwAccess        du 'HW read/write', 0
+bpKindTable         dd kindSoftware, kindHwExec, kindHwWrite, kindHwAccess
+sizeFormat          du '%u', 0
+ctxRegEdit          du 'Edit register...', 0
+ctxRegEditEfl       du 'Edit EFL...', 0
+ctxRegFollowDisasm  du 'Follow in disassembler', 0
+ctxRegFollowMemory  du 'Follow in memory', 0
+
+flagNameCf          du 'CF  carry', 0
+flagNamePf          du 'PF  parity', 0
+flagNameAf          du 'AF  adjust', 0
+flagNameZf          du 'ZF  zero', 0
+flagNameSf          du 'SF  sign', 0
+flagNameTf          du 'TF  trap', 0
+flagNameIf          du 'IF  interrupt', 0
+flagNameDf          du 'DF  direction', 0
+flagNameOf          du 'OF  overflow', 0
+
+flagMenuTable   dd flagNameCf, flagNamePf, flagNameAf, flagNameZf, flagNameSf, \
+                   flagNameTf, flagNameIf, flagNameDf, flagNameOf
+
+regMenuTable    dd IDM_REG_EDIT,          ctxRegEdit, \
+                   IDM_REG_FOLLOW_DISASM, ctxRegFollowDisasm, \
+                   IDM_REG_FOLLOW_MEMORY, ctxRegFollowMemory, \
+                   0, 0
+
+regEditMenuTable dd IDM_REG_EDIT, ctxRegEdit, \
+                    0, 0
 
 memMenuTable    dd IDM_GOTO_ADDR,   ctxGotoAddr, \
                    IDM_GOTO_DATA,   ctxGotoData, \
                    IDM_GOTO_ESP,    ctxGotoEsp, \
                    IDM_DISASM_HERE, ctxDisasmHere, \
+                   IDM_EDIT_BYTES,  ctxEditBytes, \
+                   IDM_DEBUG_HWBP,  ctxHwBp, \
                    0, 0
 
 codeMenuTable   dd IDM_DEBUG_TOGGLEBP, ctxToggleBp, \
@@ -215,6 +265,8 @@ codeMenuTable   dd IDM_DEBUG_TOGGLEBP, ctxToggleBp, \
                    IDM_DEBUG_STEPOVER, ctxStepOver, \
                    IDM_GOTO_ADDR,      ctxGotoAddr, \
                    IDM_DISASM_EIP,     ctxGotoEip, \
+                   IDM_EDIT_BYTES,     ctxEditBytes, \
+                   IDM_DEBUG_HWBP,     ctxHwBp, \
                    0, 0
 
 stackMenuTable  dd IDM_STACK_DISASM,  ctxFollowDisasm, \

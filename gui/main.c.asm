@@ -6,7 +6,7 @@ include 'WIN32W.INC'
 include 'resources.h.asm'
 include '../core/core.h.asm'
 
-DBG_API_VERSION = 00010003h
+DBG_API_VERSION = 00010004h
 
 
 section '.data' data readable writeable
@@ -41,6 +41,13 @@ section '.data' data readable writeable
     nameDbgGetBaseAddress   db 'DbgGetBaseAddress', 0
     nameDbgFindModule       db 'DbgFindModule', 0
     nameDbgGetStackFrames   db 'DbgGetStackFrames', 0
+    nameDbgWriteMemory      db 'DbgWriteMemory', 0
+    nameDbgSetRegisters     db 'DbgSetRegisters', 0
+    nameDbgSetOptions       db 'DbgSetOptions', 0
+    nameDbgGetBreakpointCount db 'DbgGetBreakpointCount', 0
+    nameDbgGetBreakpoints   db 'DbgGetBreakpoints', 0
+    nameDbgSetHwBreakpoint  db 'DbgSetHwBreakpoint', 0
+    nameDbgRemoveHwBreakpoint db 'DbgRemoveHwBreakpoint', 0
     nameDisStart            db 'DisStart', 0
 
     coreImports dd nameDbgCreate,           DbgCreate, \
@@ -60,6 +67,13 @@ section '.data' data readable writeable
                    nameDbgGetBaseAddress,   DbgGetBaseAddress, \
                    nameDbgFindModule,       DbgFindModule, \
                    nameDbgGetStackFrames,   DbgGetStackFrames, \
+                   nameDbgWriteMemory,      DbgWriteMemory, \
+                   nameDbgSetRegisters,     DbgSetRegisters, \
+                   nameDbgSetOptions,       DbgSetOptions, \
+                   nameDbgGetBreakpointCount, DbgGetBreakpointCount, \
+                   nameDbgGetBreakpoints,   DbgGetBreakpoints, \
+                   nameDbgSetHwBreakpoint,  DbgSetHwBreakpoint, \
+                   nameDbgRemoveHwBreakpoint, DbgRemoveHwBreakpoint, \
                    0, 0
 
     ;  application state 
@@ -276,6 +290,13 @@ proc WindowProc hwnd, uMsg, wParam, lParam
 .command:
     mov     eax, [wParam]
     and     eax, 0FFFFh
+    cmp     eax, IDC_REGISTERS_LIST
+    jne     @F
+    cmp     word [wParam + 2], LBN_DBLCLK
+    jne     .zero
+    stdcall EditSelectedRegister
+    jmp     .zero
+@@:
     mov     edx, commandTable
 .findCommand:
     mov     ecx, [edx]
@@ -289,6 +310,12 @@ proc WindowProc hwnd, uMsg, wParam, lParam
     stdcall dword [edx + 4], eax
     jmp     .zero
 .notCommand:
+    lea     ecx, [eax - IDM_REG_FLAG_FIRST]
+    cmp     ecx, FLAG_COUNT
+    jae     @F
+    stdcall ToggleFlag, ecx
+    jmp     .zero
+@@:
     lea     ecx, [eax - IDM_VIEW_DISASSEMBLY]
     cmp     ecx, VIEW_COUNT
     jae     .zero
@@ -395,6 +422,9 @@ endp
 
     include 'controls.asm'
     include 'actions.asm'
+    include 'edit.asm'
+    include 'bplist.asm'
+    include 'about.asm'
     include 'lists.asm'
     include 'model.asm'
 
@@ -408,13 +438,12 @@ section '.idata' import data readable writeable
             user32,   'USER32.DLL', \
             gdi32,    'GDI32.DLL', \
             comdlg32, 'comdlg32.dll', \
-            comctl32, 'comctl32.dll'
+            comctl32, 'comctl32.dll', \
+            shell32,  'SHELL32.DLL'
 
     include 'API/KERNEL32.INC'
     include 'API/USER32.INC'
     include 'API/GDI32.INC'
     include 'API/COMDLG32.INC'
     include 'API/COMCTL32.INC'
-
-
-section '.reloc' fixups data readable discardable
+    include 'API/SHELL32.INC'

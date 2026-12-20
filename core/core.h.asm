@@ -30,6 +30,14 @@ DBG_DEBUG_STRING_MAX    = 4096
 
 DBG_MODULE_NAME_CHARS = 64
 
+DBG_OPT_BREAK_AT_ENTRY  = 1       
+
+DBG_BP_SOFTWARE         = 0             
+DBG_BP_HW_EXEC          = 1             
+DBG_BP_HW_WRITE         = 2             
+DBG_BP_HW_ACCESS        = 3             
+
+
 struct EventDataStart
     PID     dd ?
     iDmain  dd ?
@@ -97,4 +105,10 @@ struct DbgFrame
     frPc        dd ?
     frSlot      dd ?
     frBp        dd ?
+ends
+
+struct DbgBreakpointInfo
+    bpiAddress  dd ?
+    bpiKind     dd ?
+    bpiSize     dd ?
 ends

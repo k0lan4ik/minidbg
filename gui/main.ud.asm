@@ -22,6 +22,13 @@ DbgReadMemory       dd ?
 DbgGetBaseAddress   dd ?
 DbgFindModule       dd ?
 DbgGetStackFrames   dd ?
+DbgWriteMemory      dd ?
+DbgSetRegisters     dd ?
+DbgSetOptions       dd ?
+DbgGetBreakpointCount dd ?
+DbgGetBreakpoints   dd ?
+DbgSetHwBreakpoint  dd ?
+DbgRemoveHwBreakpoint dd ?
 DisasmStart         dd ?
 
 coreModule          dd ?

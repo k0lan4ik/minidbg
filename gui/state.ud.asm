@@ -52,5 +52,25 @@ frameCount      dd ?
 framesData      dd ?
 frameCap        dd ?
 
+;  about 
+aboutLinkFont   dd ?
+
+;  breakpoints 
+bpInfoData      dd ?            ; DbgBreakpointInfo array of the dialog, grows
+bpInfoCap       dd ?
+bpInfoCount     dd ?
+bpGotoAddr      dd ?
+hwDlgAddr       dd ?
+hwDlgKind       dd ?
+hwDlgSize       dd ?
+
+;  editing 
+editOldProc     dd ?
+regEditIndex    dd ?
+regEditValue    dd ?
+editAddr        dd ?
+editLen         dd ?
+editBytes       rb EDIT_MAX_BYTES
+
 ;  empty event data 
 zeroData        rd 4

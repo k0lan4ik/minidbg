@@ -8,6 +8,8 @@ DBG_STOP_REASON_STEP                = 3
 DBG_STOP_REASON_BREAKPOINT          = 4
 DBG_STOP_REASON_EXCEPTION           = 5
 DBG_STOP_REASON_TEMP                = 6
+DBG_STOP_REASON_ENTRY               = 7
+DBG_STOP_REASON_HARDWARE            = 8
 
 DBG_CMD_NONE        = 0
 DBG_CMD_RESUME      = 1
@@ -18,13 +20,15 @@ DBG_CMD_RUNTO       = 5
 
 DBG_PATH_MAX_LENGHT = 0x1000
 
-DBG_MAX_THREADS      = 64
-DBG_MAX_BREAKPOINTS  = 32
+DBG_MAX_THREADS         = 64
+DBG_MAX_HW_BREAKPOINTS  = 4    
+DBG_BP_MIN_CAP          = 8      
+DBG_MODULE_MIN_CAP      = 16
 
-DBG_MODULE_MIN_CAP = 16
 DBG_STACK_WALK_BYTES = 0x100000
 
-
+DBG_WRITE_MAX       = 4096
+DBG_EFLAGS_EDITABLE = 0CD5h
 
 struct DbgSession
     structSize          dd ?
@@ -48,7 +52,9 @@ struct DbgSession
 
     eventCallback       dd ?
     eventContext        dd ?
-    
+
+    options             dd ?
+
     modules             dd ?
     moduleCount         dd ?
     moduleCap           dd ?
@@ -64,13 +70,22 @@ struct DbgSession
     stepThreadId        dd ?
     stepSilent          dd ?
     bpReinsert          dd ?
-    bpCount             dd ?
     commandArg          dd ?
     tempBpAddr          dd ?
     tempBpOrig          dd ?
+    entryBpAddr         dd ?
+    entryBpOrig         dd ?
+
+    bps                 dd ?                ; heap array of {address, original byte}
+    bpCount             dd ?
+    bpCap               dd ?
+
+    hwKind              rd DBG_MAX_HW_BREAKPOINTS   ; 0 = the slot is free
+    hwAddr              rd DBG_MAX_HW_BREAKPOINTS
+    hwSize              rd DBG_MAX_HW_BREAKPOINTS
+
     threadCount         dd ?
     threads             rd 2 * DBG_MAX_THREADS
-    bps                 rd 2 * DBG_MAX_BREAKPOINTS
 ends
 
 
