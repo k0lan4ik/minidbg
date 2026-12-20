@@ -32,14 +32,18 @@ If no callback is set, the core frees every event itself and nothing is reported
 | Value | Constant | Meaning |
 |---|---|---|
 | 0 | `DBG_STOP_REASON_NONE` | Unknown |
-| 1 | `DBG_STOP_REASON_INITIAL_BREAKPOINT` | The loader breakpoint at program start |
+| 1 | `DBG_STOP_REASON_INITIAL_BREAKPOINT` | The loader breakpoint at program start. It is always reported, also with `DBG_OPT_BREAK_AT_ENTRY` |
 | 2 | `DBG_STOP_REASON_MANUAL` | [DbgPause](api/DbgPause.md) |
 | 3 | `DBG_STOP_REASON_STEP` | [DbgStep](api/DbgStep.md) completed |
-| 4 | `DBG_STOP_REASON_BREAKPOINT` | A user breakpoint was hit |
+| 4 | `DBG_STOP_REASON_BREAKPOINT` | A software breakpoint was hit |
 | 5 | `DBG_STOP_REASON_EXCEPTION` | Reserved for exceptions |
 | 6 | `DBG_STOP_REASON_TEMP` | The target of [DbgRunTo](api/DbgRunTo.md) was reached |
+| 7 | `DBG_STOP_REASON_ENTRY` | The entry point of the program was reached. Only with the option set by [DbgSetOptions](api/DbgSetOptions.md) |
+| 8 | `DBG_STOP_REASON_HARDWARE` | A hardware breakpoint was hit |
 
 `address` is the instruction pointer of the stopped thread. After a PAUSE event the registers and memory are available.
+
+For a hardware breakpoint the meaning of `address` depends on the kind. An execution breakpoint stops before the instruction runs, so `address` is the watched address. A write or access breakpoint stops after the instruction that touched the memory, so `address` is the next instruction. To find which breakpoint fired, compare the registers and the memory with the list from [DbgGetBreakpoints](api/DbgGetBreakpoints.md).
 
 ## Resume events
 
@@ -60,6 +64,8 @@ If no callback is set, the core frees every event itself and nothing is reported
 
 `threadId` is filled for every log type. The DLL path comes from the file handle of the loaded module. It can be missing, in which case the text is `0`.
 
+The core also keeps a list of the loaded modules. It is updated before the LOAD_DLL and UNLOAD_DLL log events are produced, so [DbgGetModule](api/DbgGetModule.md) and [DbgFindModule](api/DbgFindModule.md) already show the new state in the handler of the event.
+
 ## Error events
 
 `EventDataError.status` tells what failed and `win32Error` carries the Win32 error code.
@@ -75,6 +81,7 @@ If no callback is set, the core frees every event itself and nothing is reported
 
 1. START
 2. LOG events for loaded DLLs and created threads
-3. PAUSE (reason 1)
-4. RESUME, then LOG events, then PAUSE or EXIT, repeated
-5. EXIT
+3. PAUSE (reason 1, the loader breakpoint)
+4. RESUME, then LOG events, then PAUSE (reason 7 at the entry point, if the option is set) or EXIT
+5. RESUME and PAUSE (breakpoints, hardware breakpoints, steps), repeated
+6. EXIT
