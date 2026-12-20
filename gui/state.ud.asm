@@ -56,7 +56,7 @@ frameCap        dd ?
 aboutLinkFont   dd ?
 
 ;  breakpoints 
-bpInfoData      dd ?            ; DbgBreakpointInfo array of the dialog, grows
+bpInfoData      dd ?           
 bpInfoCap       dd ?
 bpInfoCount     dd ?
 bpGotoAddr      dd ?

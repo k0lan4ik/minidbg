@@ -385,8 +385,7 @@ proc HwCheckHit uses ebx esi, session, threadId
 endp
 
 
-; Sets a hardware breakpoint in a free slot. kind: DBG_BP_HW_EXEC, DBG_BP_HW_WRITE or
-; DBG_BP_HW_ACCESS. size: 1, 2 or 4 (1 for execution). The address must be aligned to the size.
+; Sets a hardware breakpoint in a free slot.
 proc DbgSetHwBreakpoint uses ebx esi edi, session, address, kind, size
     xor     eax, eax
     mov     ebx, [session]
@@ -595,6 +594,93 @@ proc DbgSetOptions uses ebx, session, options
     mov     eax, [options]
     mov     [ebx + DbgSession.options], eax
     mov     eax, TRUE
+.endProc:
+    ret
+endp
+
+
+; Sets or removes a software breakpoint (int3) at the address.
+proc DbgToggleBreakpoint uses ebx esi, session, bpAddress
+    local   orig:DWORD
+    local   bytesRead:DWORD
+
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .endProc
+    cmp     [ebx + DbgSession.stopped], 0
+    je      .endProc
+
+    stdcall BpFind, ebx, [bpAddress]
+    cmp     eax, -1
+    je      .add
+
+    mov     esi, eax
+    mov     ecx, [ebx + DbgSession.bps]
+    stdcall BpWriteByte, ebx, [bpAddress], [ecx + esi * 8 + 4]
+    stdcall BpListRemove, ebx, esi
+    mov     eax, TRUE
+    jmp     .endProc
+
+.add:
+    mov     [orig], 0
+    mov     [bytesRead], 0
+    lea     ecx, [bytesRead]
+    lea     edx, [orig]
+    invoke  ReadProcessMemory, [ebx + DbgSession.processHandle], [bpAddress], \
+            edx, 1, ecx
+    test    eax, eax
+    jz      .fail
+    cmp     [bytesRead], 1
+    jne     .fail
+
+    stdcall BpListAdd, ebx, [bpAddress], [orig]
+    test    eax, eax
+    jz      .fail
+    stdcall BpWriteInt3, ebx, [bpAddress]
+    test    eax, eax
+    jnz     .added
+    mov     eax, [ebx + DbgSession.bpCount]
+    dec     eax
+    stdcall BpListRemove, ebx, eax                  ; 0xCC could not be written
+    jmp     .fail
+.added:
+    mov     eax, TRUE
+    jmp     .endProc
+
+.fail:
+    xor     eax, eax
+.endProc:
+    ret
+endp
+
+
+; TRUE if a software breakpoint or a hardware execution breakpoint is set at the address.
+proc DbgIsBreakpoint uses ebx, session, address
+    xor     eax, eax
+    mov     ebx, [session]
+    test    ebx, ebx
+    jz      .endProc
+    stdcall BpFind, ebx, [address]
+    cmp     eax, -1
+    jne     .yes
+    xor     ecx, ecx
+.hardware:
+    cmp     ecx, DBG_MAX_HW_BREAKPOINTS
+    jae     .no
+    cmp     [ebx + DbgSession.hwKind + ecx * 4], DBG_BP_HW_EXEC
+    jne     .next
+    mov     eax, [ebx + DbgSession.hwAddr + ecx * 4]
+    cmp     eax, [address]
+    je      .yes
+.next:
+    inc     ecx
+    jmp     .hardware
+.yes:
+    mov     eax, TRUE
+    jmp     .endProc
+.no:
+    xor     eax, eax
 .endProc:
     ret
 endp

@@ -331,8 +331,7 @@ proc RefreshPanels uses ebx esi edi, resetView
     ret
 endp
 
-; Fills the registers list. The registers go in groups, a blank row separates the groups.
-; The item data of a row is the register index, REG_COUNT for the FLAGS row, -1 for a separator.
+; Fills the registers list. 
 proc FillRegisters uses ebx esi edi, pRegs
     local flagText[12]:WORD
     local line[48]:WORD

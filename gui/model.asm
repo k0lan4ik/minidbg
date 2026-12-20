@@ -60,10 +60,10 @@ proc BufGrow uses ebx esi edi, ppData, pCap, elemSize, needed
     mov     edx, [ecx]
     test    edx, edx
     jnz     .realloc
-    invoke  HeapAlloc, eax, 8, edi                  ; HEAP_ZERO_MEMORY
+    invoke  HeapAlloc, eax, HEAP_ZERO_MEMORY, edi                 
     jmp     .allocated
 .realloc:
-    invoke  HeapReAlloc, eax, 8, edx, edi
+    invoke  HeapReAlloc, eax, HEAP_ZERO_MEMORY, edx, edi
 .allocated:
     test    eax, eax
     jz      .fail

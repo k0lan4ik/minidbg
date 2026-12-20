@@ -1,5 +1,3 @@
-; Takes ownership of string and info. Wraps them into an EventSlot and gives it to the
-; callback. Without a callback the event is freed and dropped.
 proc DbgAddEvent uses ebx esi edi, type, string, info, session
     mov     ebx, [session]
     test    ebx, ebx

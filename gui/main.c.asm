@@ -83,7 +83,6 @@ section '.data' data readable writeable
     include 'resources.d.asm'
     include 'state.d.asm'
 
-    ; must stay last in '.data': uninitialized data is not stored in the file
     include 'main.ud.asm'
     include 'state.ud.asm'
 

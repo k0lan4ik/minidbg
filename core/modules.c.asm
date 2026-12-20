@@ -156,7 +156,7 @@ proc DbgModulesFree uses ebx, session
 endp
 
 
-; Finds the module that contains address and copies it to pInfo (a DbgModule, may be 0).
+; Finds the module that contains address and copies it to pInfo.
 proc DbgFindModule uses ebx esi edi, session, address, pInfo
     xor     eax, eax
     mov     ebx, [session]

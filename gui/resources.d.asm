@@ -4,7 +4,7 @@ listViewClass   du 'SysListView32', 0
 statusBarClass  du 'msctls_statusbar32', 0
 toolbarClass    du 'ToolbarWindow32', 0
 
-icc INITCOMMONCONTROLSEX sizeof.INITCOMMONCONTROLSEX, 5                  ; ICC_BAR_CLASSES + ICC_LISTVIEW_CLASSES
+icc INITCOMMONCONTROLSEX sizeof.INITCOMMONCONTROLSEX, ICC_BAR_CLASSES +  ICC_LISTVIEW_CLASSES         
 
 ;  toolbar 
 toolbarButtons:

@@ -20,9 +20,6 @@ proc DbgStackRead, base, buf, len, address, pValue
 endp
 
 
-; Fills pFrames (an array of DbgFrame) and returns the number of frames.
-; Frame 0 is the current instruction. The others are return addresses found
-; through the EBP chain. The function knows the usual prologue (push ebp / mov ebp, esp).
 proc DbgGetStackFrames uses ebx esi edi, session, pFrames, maxFrames
     local   ctx:DBG_CONTEXT
     local   code[4]:BYTE

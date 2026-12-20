@@ -1,7 +1,5 @@
 ;  Editing registers and memory 
 
-; The register of the selected row of the registers list: 0..15 a register, REG_COUNT the
-; FLAGS row, -1 nothing or a separator. The index is kept in the item data of the row.
 proc SelectedRegister
     invoke  SendMessageW, [hRegistersList], LB_GETCURSEL, 0, 0
     cmp     eax, -1
@@ -121,8 +119,7 @@ proc EditRegDlgProc uses ebx, hwnd, uMsg, wParam, lParam
 endp
 
 
-; Edit bytes of the selected row of the disassembly list (one instruction)
-; or of the memory list (16 bytes). Also called for a double click on the memory list.
+; Edit bytes of the selected row of the disassembly list.
 proc EditBytesOf uses ebx, hList
     cmp     [curUiState], DBG_UI_PAUSED
     jne     .endProc
@@ -172,7 +169,6 @@ proc EditBytesOf uses ebx, hList
 endp
 
 
-; The command from the context menu works on the list that has the focus.
 proc EditBytesAction, cmd
     invoke  GetFocus
     stdcall EditBytesOf, eax
@@ -261,7 +257,6 @@ proc EditBytesDlgProc uses ebx esi edi, hwnd, uMsg, wParam, lParam
 endp
 
 
-; Parses "AA 0F 3" into bytes. Returns the number of bytes, 0 for an empty or invalid text.
 proc ParseByteList uses ebx esi edi, pText, pOut, maxCount
     mov     esi, [pText]
     mov     edi, [pOut]
@@ -325,8 +320,6 @@ endp
 
 ;  Input filter of the edit fields 
 
-; The edit fields accept only hex digits. The field with the bytes also accepts spaces.
-; Pasted text is not filtered here; it is checked when OK is pressed.
 proc HexFilterProc, hwnd, uMsg, wParam, lParam
     cmp     [uMsg], WM_CHAR
     jne     .pass
@@ -414,7 +407,7 @@ proc RegisterFollow uses ebx edi, toDisasm
     ret
 endp
 
-; Flips one flag of EFLAGS. index is the position in flagBits.
+; Flips one flag of EFLAGS.
 proc ToggleFlag uses edi, index
     local regs:DbgRegisters
 
@@ -438,8 +431,7 @@ proc ToggleFlag uses edi, index
     ret
 endp
 
-; Context menu of the registers list. A general register gets Edit and Follow,
-; the FLAGS row gets one checked item per flag.
+; Context menu of the registers list.
 proc ShowRegisterMenu uses ebx esi edi, hwnd, lParam
     local pt:POINT
     local ptc:POINT

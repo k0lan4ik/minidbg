@@ -1,6 +1,3 @@
-; Initialized state: variables that must start with a value other than 0.
-; Everything that starts as 0 is in state.ud.asm.
-
 ;  panel visibility 
 viewDisasm      dd 1
 viewRegisters   dd 1

@@ -45,7 +45,7 @@ IDM_EDIT_BYTES          = 2314
 IDM_REG_EDIT            = 2320
 IDM_REG_FOLLOW_DISASM   = 2321
 IDM_REG_FOLLOW_MEMORY   = 2322
-IDM_REG_FLAG_FIRST      = 2330          ; 9 consecutive identifiers, one per flag
+IDM_REG_FLAG_FIRST      = 2330          
 
 ;  control identifiers 
 IDC_DISASM_LIST         = 3201

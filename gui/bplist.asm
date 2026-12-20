@@ -97,8 +97,7 @@ endp
 
 ;  the breakpoints dialog 
 
-; Fills the list with the breakpoints of the core: address, type, size and place.
-; bpInfoData keeps the entries in the order of the rows.
+; Fills the list with the breakpoints of the core
 proc FillBreakpointList uses ebx esi edi, hList
     local   text[16]:WORD
     local   loc[48]:WORD

@@ -143,8 +143,6 @@ proc DbgWorkerThread uses ebx esi edi, lpParam
 endp
 
 
-; Returns FALSE only for a PE file whose machine type is not i386.
-; Unreadable or non-PE files return TRUE so CreateProcess reports the error.
 proc DbgCheckPe uses ebx esi, exePath
     local   header[64]:BYTE
     local   peInfo[8]:BYTE
@@ -220,8 +218,6 @@ proc DbgPollCommand uses ebx, session
 endp
 
 
-; If the stopped thread sits on an active breakpoint, restores the original byte,
-; sets TF and records where to put 0xCC back. silent = TRUE for Continue.
 proc BpStepOver uses ebx esi edi, session, silent
     local   ctx:DBG_CONTEXT
 

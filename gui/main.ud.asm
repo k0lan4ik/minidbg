@@ -1,7 +1,3 @@
-; Uninitialized data of the application.
-; Included at the very end of '.data' so it is not stored in the .exe file.
-; The loader zero-fills it, so every variable here starts as 0.
-
 msg                 MSG
 
 DbgGetApiVersion    dd ?
